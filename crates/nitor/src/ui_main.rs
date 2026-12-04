@@ -2518,6 +2518,9 @@ impl App {
             };
             let (icon, label) = if flash {
                 ("check", "Запущено")
+            } else if self.sel_fixtures().is_empty() {
+                // без вибору ефект іде на всі прилади (Act::RunEffectSelected) — підпис каже саме це
+                ("play", "Запустити на всіх")
             } else {
                 ("play", "Запустити на вибраних")
             };
