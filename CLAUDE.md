@@ -50,6 +50,9 @@ xvfb-run -a ./target/debug/nitor` — програма зберігає знім
   github.com/voltagent/awesome-design-md). Новий екран — за ним; змінили токени чи елемент — оновіть і його.
 - **Огляд інтерфейсу** — навичка `/web-design-guidelines` (`.claude/skills/web-design-guidelines`, MIT,
   з github.com/vercel-labs/agent-skills): правила веб-інтерфейсів; для egui беремо ті, що мають сенс у програмі.
+  Огляд дизайну за Apple HIG — навичка `/apple-design` (`.claude/skills/apple-design`, MIT,
+  з github.com/dickwu/apple-design-skill): для Windows-програми беремо принципи й основи (доступність, колір,
+  типографіка, макет, тексти), а не конвенції iOS/macOS; правила Nitor (`DESIGN.md`, токени) мають перевагу.
 - **Без Windows-специфіки в `nitor-core`**; Windows API — лише в `winshell.rs`, `nitor-setup/src/sys.rs` під `cfg(windows)`
   із заглушками для інших систем (workspace має збиратися й під Linux).
 - **Одна копія програми**: м'ютекс `Local\Nitor.App`. Інсталятор закриває програму подією `Local\Nitor.Quit`.

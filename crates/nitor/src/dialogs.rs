@@ -1019,13 +1019,23 @@ impl App {
         let w = ui.available_width();
         let cols = [w * 0.26, 88.0, w * 0.3, 0.0, 3.0 * (CONTROL_H_SM + S1)];
         let chs_w = (w - cols[0] - cols[1] - cols[2] - cols[4] - 4.0 * S2).max(60.0);
-        ui.horizontal(|ui| {
-            for (i, h) in ["Назва", "Адреса", "Профіль", "Канали", ""].iter().enumerate() {
-                let cw = if i == 3 { chs_w } else { cols[i] };
-                let (r, _) = ui.allocate_exact_size(vec2(cw, 20.0), Sense::hover());
-                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, *h, font(FS_SM), MUTED);
-            }
-        });
+        if fixtures.is_empty() {
+            ui.add_space(S5);
+            widgets::empty_state(
+                ui,
+                "bulb",
+                "Приладів ще немає",
+                "Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки.",
+            );
+        } else {
+            ui.horizontal(|ui| {
+                for (i, h) in ["Назва", "Адреса", "Профіль", "Канали", ""].iter().enumerate() {
+                    let cw = if i == 3 { chs_w } else { cols[i] };
+                    let (r, _) = ui.allocate_exact_size(vec2(cw, 20.0), Sense::hover());
+                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, *h, font(FS_SM), MUTED);
+                }
+            });
+        }
         let mut acts = vec![];
         for f in &fixtures {
             let row_top = ui.cursor().min.y;
@@ -1103,7 +1113,9 @@ impl App {
             ui.label(RichText::new(format!("Перетин адрес: {text}")).size(FS_SM).color(WARN));
         }
         ui.add_space(S3);
-        if btn("Додати прилад").icon("plus").primary().show(ui).clicked() {
+        let add = |ui: &mut Ui| btn("Додати прилад").icon("plus").primary().show(ui).clicked();
+        let add = if fixtures.is_empty() { ui.vertical_centered(add).inner } else { add(ui) };
+        if add {
             self.open_add();
         }
     }
