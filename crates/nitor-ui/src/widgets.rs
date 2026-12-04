@@ -754,6 +754,22 @@ pub fn input_secret(ui: &mut Ui, text: &mut String, hint: &str, width: f32, secr
     r
 }
 
+/// Поле пошуку з лупою ліворуч.
+pub fn search(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let pad = egui::Margin { left: (S2 + 16.0 + S2) as i8, right: S2 as i8, top: S2 as i8, bottom: S2 as i8 };
+    let r = ui.add_sized(
+        vec2(width, CONTROL_H),
+        TextEdit::singleline(text)
+            .hint_text(RichText::new(hint).color(MUTED))
+            .margin(pad)
+            .vertical_align(egui::Align::Center),
+    );
+    let ir = Rect::from_center_size(pos2(r.rect.left() + S2 + 8.0, r.rect.center().y), vec2(16.0, 16.0));
+    icons::image("search", 16.0, MUTED).paint_at(ui, ir);
+    link_label(ui, &r);
+    r
+}
+
 /// Ціле число в полі вводу (як `<input type=number>`), з кнопками «−» і «+», якщо поле не вузьке.
 pub fn number(ui: &mut Ui, value: &mut i64, min: i64, max: i64, width: f32) -> Response {
     let mut v = *value as f64;

@@ -595,25 +595,7 @@ impl App {
                         let mut go = None;
                         ui.horizontal(|ui| {
                             ui.add_space(S2);
-                            // поле з лупою ліворуч
-                            let pad = egui::Margin {
-                                left: (S2 + 16.0 + S2) as i8,
-                                right: S2 as i8,
-                                top: S2 as i8,
-                                bottom: S2 as i8,
-                            };
-                            let r = ui.add_sized(
-                                vec2(SIDE_W - 2.0 * S2, CONTROL_H),
-                                egui::TextEdit::singleline(&mut st.q)
-                                    .hint_text(RichText::new("Пошук").color(MUTED))
-                                    .margin(pad)
-                                    .vertical_align(Align::Center),
-                            );
-                            let ir = Rect::from_center_size(
-                                pos2(r.rect.left() + S2 + 8.0, r.rect.center().y),
-                                vec2(16.0, 16.0),
-                            );
-                            nitor_ui::icons::image("search", 16.0, MUTED).paint_at(ui, ir);
+                            let r = widgets::search(ui, &mut st.q, "Пошук", SIDE_W - 2.0 * S2);
                             focus_on_open(ui, &r, "settings", st.q.chars().count());
                             // Enter — перейти до першої знайденої вкладки
                             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -765,7 +747,7 @@ impl App {
                                             self.os2l_block(ui);
                                         }
                                         Tab::Schedule => self.tab_schedule(ui),
-                                        Tab::Remote => self.tab_remote(ui),
+                                        Tab::Remote => close |= self.tab_remote(ui),
                                         Tab::General => self.tab_general(ui),
                                         Tab::Access => self.tab_access(ui),
                                         Tab::About => self.tab_about(ui),
@@ -1303,7 +1285,22 @@ impl App {
             ev.remove(i);
             changed = true;
         }
-        if btn("Додати подію").small().icon("plus").show(ui).clicked() {
+        let empty = ev.is_empty();
+        let add = |ui: &mut Ui| {
+            if empty {
+                widgets::empty_state(
+                    ui,
+                    "clock",
+                    "Подій ще немає",
+                    "Сцена, «Очистити» чи Blackout у певний час або на сході й заході сонця, у вибрані дні.",
+                );
+                ui.add_space(S3);
+                ui.vertical_centered(|ui| btn("Додати подію").icon("plus").primary().show(ui).clicked()).inner
+            } else {
+                btn("Додати подію").small().icon("plus").show(ui).clicked()
+            }
+        };
+        if add(ui) {
             let action = self.v.show.scenes.keys().next().map_or("blackout".into(), |n| format!("scene:{n}"));
             ev.push(Event { on: true, at: At::Time, minutes: 19 * 60, days: all_days(), action });
             changed = true;
@@ -1348,16 +1345,21 @@ impl App {
         }
     }
 
-    fn tab_remote(&mut self, ui: &mut Ui) {
+    /// `true` — закрити налаштування (поверх відкривається ввімкнення режиму оператора з PIN).
+    fn tab_remote(&mut self, ui: &mut Ui) -> bool {
         if !self.v.has_pin {
-            widgets::alert(
+            let go = widgets::alert(
                 ui,
                 widgets::Tone::Warn,
                 "Спершу задайте PIN",
-                "Пульт відкривається лише за PIN. Його задають, коли вмикають режим оператора (замок угорі вікна).",
-                None,
+                "Пульт відкривається лише за PIN. PIN задають разом із режимом оператора: налаштування закриються, \
+                 і з'явиться вікно для PIN.",
+                Some("Задати PIN"),
             );
-            return;
+            if go {
+                self.act(ui.ctx(), Act::AskOperator);
+            }
+            return go;
         }
         let mut on = self.v.remote.is_some();
         let mut port = self.v.remote.unwrap_or(crate::remote::PORT) as i64;
@@ -1378,14 +1380,14 @@ impl App {
                 p.saturating_add(1)
             );
             ui.label(RichText::new(t).size(FS_SM).color(DANGER));
-            return;
+            return false;
         }
-        let Some(srv) = &self.remote else { return };
+        let Some(srv) = &self.remote else { return false };
         let Some(ip) = crate::remote::lan_ip() else {
             ui.label(widgets::muted(
                 "Комп'ютер не підключено до мережі. Підключіть його до тієї самої Wi-Fi, що й телефон.",
             ));
-            return;
+            return false;
         };
         let url = format!("http://{ip}:{}/", srv.port);
         ui.label(RichText::new("Відкрийте на телефоні:").size(FS_MD));
@@ -1415,6 +1417,7 @@ impl App {
                 }
             }
         }
+        false
     }
 
     /// VirtualDJ (OS2L): удари й кнопки сцен.
@@ -1476,64 +1479,78 @@ impl App {
             }
         });
         ui.add_space(S3 - S2);
-        let mut rows: Vec<(Option<&str>, String, String)> = vec![(Some("Світло"), String::new(), String::new())];
-        for (id, label) in [
+        // групи й порядок — як у «Гарячих клавішах»
+        let light = [
             ("blackout", "Blackout"),
-            ("clear", "Очистити кольори"),
             ("flash", "Спалах — поки кнопку тримають"),
             ("tap", "Тап темпу"),
+            ("clear", "Очистити кольори"),
             ("master", "Майстер (повзунок)"),
             ("speed", "Швидкість ефекту (повзунок)"),
-        ] {
-            rows.push((None, id.into(), label.into()));
-        }
-        rows.push((Some("Кольори палітри"), String::new(), String::new()));
-        for (i, c) in self.v.show.static_colors.iter().enumerate() {
-            rows.push((None, format!("static{}", i + 1), c.name.clone()));
-        }
-        if !self.v.show.scenes.is_empty() {
-            rows.push((Some("Сцени"), String::new(), String::new()));
-            rows.extend(self.v.show.scenes.keys().map(|n| (None, format!("scene:{n}"), n.clone())));
-        }
-        if !self.v.show.groups.is_empty() {
-            rows.push((Some("Групи"), String::new(), String::new()));
-            rows.extend(self.v.show.groups.keys().map(|n| (None, format!("group:{n}"), n.clone())));
-        }
-        for (group, id, label) in rows {
-            if let Some(g) = group {
-                ui.add_space(S2);
-                ui.label(widgets::muted(g));
-                continue;
-            }
-            let bound = self.v.midi.iter().find(|b| b.action == id).map(|b| nitor_core::midi::key_label(&b.key));
-            ui.horizontal(|ui| {
-                ui.set_min_height(CONTROL_H_SM + S1);
-                ui.add_space(S2);
-                ui.label(RichText::new(&label).size(FS_MD));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = S1;
-                    if bound.is_some() {
-                        if btn("Прибрати").small().kind(Kind::Ghost).min_width(84.0).show(ui).clicked() {
-                            let m = self.v.midi.iter().filter(|b| b.action != id).cloned().collect();
-                            self.set_midi(m);
-                        }
-                    } else {
-                        ui.allocate_exact_size(vec2(84.0, CONTROL_H_SM), Sense::hover());
-                    }
-                    let learning = self.midi_learn.as_deref() == Some(id.as_str());
-                    if btn(if learning { "Скасувати" } else { "Навчити" }).small().min_width(84.0).show(ui).clicked()
-                    {
-                        self.midi_learn = if learning { None } else { Some(id.clone()) };
-                    }
-                    ui.add_space(S2);
-                    if learning {
-                        ui.label(RichText::new("Натисніть кнопку на контролері…").size(FS_SM).color(ACCENT));
-                    } else {
-                        ui.label(widgets::muted(bound.unwrap_or_else(|| "Не призначено".into())));
+        ];
+        let mut groups: Vec<(&str, Vec<(String, String)>)> =
+            vec![("Світло", light.iter().map(|(i, l)| (i.to_string(), l.to_string())).collect())];
+        groups.push((
+            "Кольори палітри",
+            self.v
+                .show
+                .static_colors
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (format!("static{}", i + 1), c.name.clone()))
+                .collect(),
+        ));
+        groups.push(("Сцени", self.v.show.scenes.keys().map(|n| (format!("scene:{n}"), n.clone())).collect()));
+        groups.push(("Групи", self.v.show.groups.keys().map(|n| (format!("group:{n}"), n.clone())).collect()));
+        for (g, rows) in groups.iter().filter(|g| !g.1.is_empty()) {
+            ui.add_space(S2);
+            ui.label(widgets::muted(*g));
+            ui.add_space(S1);
+            egui::Frame::new()
+                .fill(BG)
+                .stroke(Stroke::new(1.0_f32, LINE))
+                .corner_radius(radius(R_MD))
+                .inner_margin(egui::Margin::same(S1 as i8))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (id, label) in rows {
+                        self.midi_row(ui, id, label);
                     }
                 });
-            });
         }
+    }
+
+    /// Рядок MIDI-дії: назва · призначення · «Навчити» · «Прибрати».
+    fn midi_row(&mut self, ui: &mut Ui, id: &str, label: &str) {
+        let bound = self.v.midi.iter().find(|b| b.action == id).map(|b| nitor_core::midi::key_label(&b.key));
+        ui.horizontal(|ui| {
+            ui.set_min_height(CONTROL_H_SM + S1);
+            ui.add_space(S2);
+            ui.label(RichText::new(label).size(FS_MD));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = S1;
+                ui.add_space(S1);
+                if bound.is_some() {
+                    if btn("Прибрати").small().kind(Kind::Ghost).min_width(84.0).show(ui).clicked() {
+                        let m = self.v.midi.iter().filter(|b| b.action != id).cloned().collect();
+                        self.set_midi(m);
+                    }
+                } else {
+                    ui.allocate_exact_size(vec2(84.0, CONTROL_H_SM), Sense::hover());
+                }
+                let learning = self.midi_learn.as_deref() == Some(id);
+                if btn(if learning { "Скасувати" } else { "Навчити" }).small().min_width(84.0).show(ui).clicked()
+                {
+                    self.midi_learn = if learning { None } else { Some(id.to_string()) };
+                }
+                ui.add_space(S2);
+                if learning {
+                    ui.label(RichText::new("Натисніть кнопку на контролері…").size(FS_SM).color(ACCENT));
+                } else {
+                    ui.label(widgets::muted(bound.unwrap_or_else(|| "Не призначено".into())));
+                }
+            });
+        });
     }
 
     fn tab_keys(&mut self, ui: &mut Ui, st: &mut SettingsState) {
@@ -1949,7 +1966,7 @@ impl App {
             });
             ui.vertical(|ui| {
                 let mw = ui.available_width();
-                let r = widgets::input(ui, &mut st.q, "Пошук за виробником або моделлю", mw);
+                let r = widgets::search(ui, &mut st.q, "Пошук за виробником або моделлю", mw);
                 if r.changed() {
                     st.shown = 60;
                 }
@@ -2565,7 +2582,9 @@ fn lib_card(ui: &mut Ui, r: Rect, fx: &LibModel) -> egui::Response {
     lib_image(ui, img, fx);
     let mut y = img.bottom() + S2;
     let p = ui.painter();
-    p.text(pos2(inner.left(), y), Align2::LEFT_TOP, library::maker(&fx.m), font(FS_SM), MUTED);
+    // рядок виробника є в кожній картці, щоб назви стояли на одній лінії
+    let maker = Some(library::maker(&fx.m)).filter(|m| !m.is_empty()).unwrap_or("Загальна модель");
+    p.text(pos2(inner.left(), y), Align2::LEFT_TOP, maker, font(FS_SM), MUTED);
     y += 18.0 + S2;
     let g = ui.fonts(|f| {
         let mut job = egui::text::LayoutJob::simple(fx.n.clone(), bold(FS_MD), TEXT, inner.width());

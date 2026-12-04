@@ -434,8 +434,13 @@ impl App {
                             let max = nitor_core::engine::FLASH_RATE_MAX as f32;
                             changed |=
                                 widgets::slider_named(ui, "Частота спалаху", &mut rate, 0.0, max, ACCENT, w).changed();
-                            changed |=
-                                widgets::value_box(ui, Id::new("flashRate"), &mut rate, 0.0, max, Shown::Hz, 56.0);
+                            if rate < 0.5 {
+                                // 0 Гц — це «Постійно», а не «нуль спалахів»
+                                ui.allocate_ui(vec2(56.0, CONTROL_H_SM), |ui| ui.label(widgets::muted("Постійно")));
+                            } else {
+                                changed |=
+                                    widgets::value_box(ui, Id::new("flashRate"), &mut rate, 0.0, max, Shown::Hz, 56.0);
+                            }
                         });
                     });
             });
@@ -669,6 +674,8 @@ impl App {
         wide: bool,
     ) {
         for r in rects {
+            // вміст стовпців притінено: таблички з назвами й стрілками читаються поверх, а не в рядках
+            ui.painter().rect_filled(r.shrink(3.0), radius(R_LG), alpha(BG, 0.6));
             ui.painter().rect_stroke(
                 r.shrink(3.0),
                 radius(R_LG),
@@ -2144,7 +2151,7 @@ impl App {
             if let Some(k) = key {
                 // гаряча клавіша кольору — у куті плашки
                 ui.painter().text(
-                    rr.left_top() + vec2(4.0, 2.0),
+                    rr.left_top() + vec2(S1 + 1.0, S1),
                     Align2::LEFT_TOP,
                     k,
                     font(FS_SM),
