@@ -86,7 +86,7 @@ impl App {
         r
     }
 
-    /// Кнопка заголовка без назви. Через секунду наведення назва розгортається, якщо в заголовку
+    /// Кнопка заголовка без назви. Через 0,35 с наведення назва розгортається, якщо в заголовку
     /// для неї є місце; якщо немає — спливає підказка, як раніше.
     #[allow(clippy::too_many_arguments)]
     fn title_icon(
@@ -111,8 +111,9 @@ impl App {
         let text_w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), bold(FS_MD), TEXT).size().x);
         // shortcut: ширина розгорнутої кнопки — оцінка з запасом на значок і відступи; рахувати точно, якщо кнопки стрибатимуть
         let fits = self.title_slack >= text_w + 3.0 * S4 + 18.0;
-        let open = fits && (near || since.is_some_and(|t| now - t >= 1.0));
-        let t = anim::anim_bool(ui.ctx(), oid.with("anim"), open, 0.22);
+        let open = fits && (near || since.is_some_and(|t| now - t >= OPEN_DELAY));
+        // розгортається швидко, згортається повільніше — кнопки не смикаються, коли миша відходить
+        let t = anim::anim_bool(ui.ctx(), oid.with("anim"), open, if open { 0.16 } else { 0.3 });
         // плавний початок і кінець руху
         let t = t * t * (3.0 - 2.0 * t);
         let b = if t > 0.0 { btn(label).icon(icon).reveal(t) } else { icon_btn(icon) };
@@ -122,7 +123,7 @@ impl App {
                 ui.data_mut(|d| d.insert_temp(hid, now));
             }
             if fits && !open {
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(OPEN_DELAY));
             }
         } else if since.is_some() {
             ui.data_mut(|d| d.remove::<f64>(hid));
@@ -312,12 +313,17 @@ impl App {
     /// «Згорнути», «Розгорнути», «Закрити» (справа наліво).
     fn window_controls(&mut self, ui: &mut Ui, max: bool) {
         let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing.x = S1;
-        if icon_btn("x").kind(Kind::Close).tip("Закрити").show(ui).clicked() {
+        // кнопки впритул: між ними немає щілин, куди не влучає миша
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if window_button(ui, "Закрити", true, |ui, c, hot| {
+            let fg = if hot { WHITE } else { TEXT };
+            nitor_ui::icons::image("x", 18.0, fg).paint_at(ui, Rect::from_center_size(c, vec2(18.0, 18.0)));
+        }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let tip = if max { "Відновити" } else { "Розгорнути" };
-        if window_button(ui, tip, |p, c| {
+        if window_button(ui, tip, false, |ui, c, _| {
+            let p = ui.painter();
             let s = Stroke::new(1.5_f32, TEXT);
             if max {
                 // два вікна одне за одним
@@ -330,8 +336,8 @@ impl App {
         }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
         }
-        if window_button(ui, "Згорнути", |p, c| {
-            p.hline(c.x - 6.0..=c.x + 6.0, c.y, Stroke::new(2.0_f32, TEXT));
+        if window_button(ui, "Згорнути", false, |ui, c, _| {
+            ui.painter().hline(c.x - 6.0..=c.x + 6.0, c.y, Stroke::new(2.0_f32, TEXT));
         }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
@@ -504,8 +510,9 @@ impl App {
                 StrokeKind::Outside,
             );
         }
-        let (fill, stroke) = if o.ok {
-            (RAISED, if resp.hovered() { LINE_STRONG } else { LINE })
+        // без обведення: стан видно із заливки
+        let fill = if o.ok {
+            if resp.hovered() { LINE_STRONG } else { LINE }
         } else {
             // плавне червоне переливання, період 1,6 с; зі «Зменшити рух» — рівний червоний
             let k = if anim::reduced_motion() {
@@ -515,9 +522,9 @@ impl App {
                 ui.ctx().request_repaint();
                 0.5 - 0.5 * (t * std::f32::consts::TAU / 1.6).cos()
             };
-            (RAISED.lerp_to_gamma(DANGER_STRONG, 0.15 + 0.45 * k), alpha(DANGER, 0.4 + 0.6 * k))
+            RAISED.lerp_to_gamma(DANGER_STRONG, 0.25 + 0.45 * k)
         };
-        p.rect(r, egui::CornerRadius::same(255), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
+        p.rect_filled(r, egui::CornerRadius::same(255), fill);
         let dot = if o.ok { OK } else { WHITE };
         let c = pos2(r.left() + S3 + 4.0, r.center().y);
         if o.ok && o.paused {
@@ -633,13 +640,15 @@ impl App {
             let z2 = zone(ui, c2, "color");
             let z3 = zone(ui, c3, "side");
 
-            self.column(ui, c1, "fixtures", |app, ui| app.fixtures_panel(ui));
+            let tiles = self.column(ui, c1, "fixtures", |app, ui| app.fixtures_panel(ui));
             self.column(ui, c2, "color", |app, ui| app.color_panel(ui));
             let scenes_rect = self.column(ui, c3, "side", |app, ui| app.side_panel(ui));
             if self.layout_edit && !self.v.operator {
                 self.layout_overlay(ui, &order, &rects, &widths, wide);
             }
-            self.band_select(ui, &z1, c1);
+            // рамка — лише там, де стоять прилади (і порожнє місце під ними), а не на заголовку й кнопках
+            let band_area = if tiles.is_positive() { c1.with_min_y(tiles.top()).intersect(c1) } else { Rect::NOTHING };
+            self.band_select(ui, &z1, band_area);
             if !self.v.prefs.hide_monitor {
                 let mon = Rect::from_min_max(pos2(full.left(), top.bottom() + 1.0), full.max);
                 self.monitor_panel(ui, mon);
@@ -778,10 +787,11 @@ impl App {
     }
 
     /// Виділення приладів рамкою, як файлів на робочому столі. Shift або Ctrl — додати до вибору.
-    fn band_select(&mut self, ui: &Ui, zone: &egui::Response, clip: Rect) {
+    /// Рамка починається й тягнеться лише в межах `area`.
+    fn band_select(&mut self, ui: &Ui, zone: &egui::Response, area: Rect) {
         if zone.drag_started_by(egui::PointerButton::Primary) {
             let start = ui.input(|i| i.pointer.press_origin()).or(zone.interact_pointer_pos());
-            if let Some(start) = start {
+            if let Some(start) = start.filter(|p| area.contains(*p)) {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 self.band = Some((start, if add { self.sel.clone() } else { vec![] }));
             }
@@ -792,7 +802,7 @@ impl App {
             return;
         }
         let cur = ui.input(|i| i.pointer.interact_pos()).unwrap_or(start);
-        let band = Rect::from_two_pos(start, cur);
+        let band = Rect::from_two_pos(start, area.clamp(cur));
         let mut sel = base;
         for (id, r) in &self.tile_rects {
             if r.intersects(band) && !sel.iter().any(|s| s.split('#').next() == Some(id.as_str())) {
@@ -800,7 +810,7 @@ impl App {
             }
         }
         self.sel = sel;
-        ui.painter_at(clip).rect(
+        ui.painter_at(area).rect(
             band,
             radius(R_SM),
             alpha(ACCENT, 0.12),
@@ -1181,7 +1191,14 @@ impl App {
             }
             if resp.dragged() {
                 if let Some((_, off)) = self.plan_drag.as_mut() {
-                    *off += resp.drag_delta();
+                    // плитка не виходить за видиму частину панелі приладів (вниз — до її низу, план там доросте)
+                    let base = pos2(area.left() + x as f32 * PLAN_CELL, area.top() + y as f32 * PLAN_CELL);
+                    let room = area.with_max_y(area.bottom().max(ui.clip_rect().bottom())).intersect(ui.clip_rect());
+                    let lo = room.min - base;
+                    let hi = (room.max - sizes[i] - base).max(lo);
+                    // зсув — від точки натискання: вивели мишу за край і повернули — плитка знову під курсором
+                    let d = ui.input(|i| Some(i.pointer.interact_pos()? - i.pointer.press_origin()?));
+                    *off = d.unwrap_or(*off + resp.drag_delta()).clamp(lo, hi);
                 }
             }
             if resp.drag_stopped() {
@@ -1212,11 +1229,11 @@ impl App {
         let resp = ui.interact(rect, id, sense).on_hover_text(&f.profile);
         let selected = self.sel.contains(&f.id);
         let p = ui.painter().clone();
-        // плитка піднімається на 2 px під мишею, рамка темнішає на крок
+        // плитка піднімається на 2 px під мишею й світлішає; рамка — лише у вибраної
         let (h, _) = nitor_ui::anim::hover_press(ui.ctx(), id, resp.hovered(), false);
         let rect = nitor_ui::anim::lift_rect(rect, h, 0.0, 2.0);
         let (fill, stroke) =
-            if selected { (ACCENT_SOFT, ACCENT) } else { (RAISED, LINE.lerp_to_gamma(LINE_STRONG, h)) };
+            if selected { (ACCENT_SOFT, ACCENT) } else { (RAISED.lerp_to_gamma(LINE, h), Color32::TRANSPARENT) };
         p.rect(rect, radius(R_LG), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
         if resp.has_focus() {
             p.rect_stroke(rect.expand(2.0), radius(R_LG + 2), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
@@ -1544,7 +1561,7 @@ impl App {
                 } else if c > 0 {
                     (RAISED, ACCENT, ACCENT)
                 } else {
-                    (RAISED, if resp.hovered() { LINE_STRONG } else { LINE }, TEXT)
+                    (if resp.hovered() { LINE } else { RAISED }, Color32::TRANSPARENT, TEXT)
                 };
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, c > 0, &p.name));
                 widgets::focus_ring(ui, &resp, r, R_MD);
@@ -1711,9 +1728,9 @@ impl App {
                 let (fill, stroke) = if on {
                     (ACCENT_SOFT, ACCENT)
                 } else if resp.hovered() {
-                    (RAISED, LINE_STRONG)
+                    (LINE, Color32::TRANSPARENT)
                 } else {
-                    (RAISED, LINE)
+                    (RAISED, Color32::TRANSPARENT)
                 };
                 widgets::focus_ring(ui, &resp, r, R_MD);
                 let p = ui.painter();
@@ -2206,8 +2223,8 @@ impl App {
         ui.painter().rect(
             r,
             radius(R_SM),
-            if hot { RAISED } else { Color32::TRANSPARENT },
-            Stroke::new(1.0_f32, if hot { LINE_STRONG } else { LINE_FIELD }.gamma_multiply(a)),
+            if hot { LINE } else { RAISED }.gamma_multiply(a),
+            Stroke::NONE,
             StrokeKind::Inside,
         );
         // щойно збережено — галочка, що трохи підстрибує
@@ -2810,16 +2827,26 @@ fn ui_alt(r: &egui::Response) -> bool {
 }
 
 /// Кнопка панелі вікна (як «Згорнути» в інсталяторі): значок малюється сам. `true` — натиснуто.
-fn window_button(ui: &mut Ui, tip: &str, paint: impl FnOnce(&egui::Painter, Pos2)) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(CONTROL_H, CONTROL_H), Sense::click());
+/// Кнопка вікна Windows. Як у стандартних вікнах, у неї влучає миша, уперта у верхній край екрана
+/// (а в «Закрити» — і в правий): ціль сягає країв вікна, кнопка трохи вища за решту заголовка.
+fn window_button(ui: &mut Ui, tip: &str, close: bool, paint: impl FnOnce(&Ui, Pos2, bool)) -> bool {
+    let screen = ui.ctx().screen_rect();
+    let (slot, _) = ui.allocate_exact_size(vec2(CONTROL_H + S1, ui.available_height()), Sense::hover());
+    let mut hit = Rect::from_x_y_ranges(slot.x_range(), screen.top()..=slot.top() + CONTROL_H + S3);
+    if close {
+        hit.max.x = screen.right();
+    }
+    let resp = ui.interact(hit, Id::new(("window-btn", close, tip == "Згорнути")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+    let r = Rect::from_center_size(pos2(slot.center().x, hit.center().y), vec2(CONTROL_H, CONTROL_H));
+    let p = ui.painter();
     if resp.hovered() {
-        ui.painter().rect_filled(r, radius(R_MD), RAISED);
+        p.rect_filled(r, radius(R_MD), if close { DANGER_STRONG } else { RAISED });
     }
     if resp.has_focus() {
-        ui.painter().rect_stroke(r.expand(2.0), radius(R_MD + 2), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
+        p.rect_stroke(r.expand(2.0), radius(R_MD + 2), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
     }
-    paint(ui.painter(), r.center());
+    paint(ui, r.center(), resp.hovered());
     resp.on_hover_text(tip).clicked()
 }
 
@@ -2830,6 +2857,9 @@ const COLS: [(&str, f32, f32, &str); 3] =
 
 /// Стандартна ширина «Кольору» не більша за цю: ширше коло й палітра лише розтягують порожнечу.
 const COLOR_W_MAX: f32 = 500.0;
+
+/// Скільки секунд тримати мишу на кнопці заголовка, щоб розгорнулася назва.
+const OPEN_DELAY: f64 = 0.35;
 
 /// На скільки клітинок плану кнопка зсуває вибрані прилади (як стрілка з Shift).
 const PLAN_STEP: i16 = 4;

@@ -25,10 +25,8 @@ pub enum Kind {
     Plain,
     /// «Очистити»: помітна, але не основна
     Warn,
-    /// «Спалах»: світла рамка, як у «Очистити» й Blackout
+    /// «Спалах»: світла заливка, як у «Очистити» й Blackout
     Outline,
-    /// «Закрити» вікно: без рамки, при наведенні — червона
-    Close,
     /// «Оновити до …»
     Update,
     /// перемикач увімкнено (строб)
@@ -398,24 +396,23 @@ impl<'a> Btn<'a> {
 }
 
 fn colors(kind: Kind, hovered: bool) -> (Color32, Color32, Color32) {
+    // без обведень: кнопку відділяє від тла сама заливка; рамка лишається лише в увімкненої (стан)
+    let none = Color32::TRANSPARENT;
+    let tint = |c: Color32, rest: f32, hot: f32| alpha(c, if hovered { hot } else { rest });
     match kind {
-        Kind::Normal => (RAISED, if hovered { LINE_STRONG } else { LINE }, TEXT),
-        Kind::Primary => {
-            let f = if hovered { ACCENT_HOVER } else { ACCENT_STRONG };
-            (f, ACCENT_STRONG, WHITE)
-        }
-        Kind::Danger => (if hovered { alpha(DANGER, 0.12) } else { Color32::TRANSPARENT }, DANGER, DANGER),
-        Kind::DangerOn => (DANGER_STRONG, DANGER_STRONG, WHITE),
-        Kind::Ghost => (if hovered { RAISED } else { Color32::TRANSPARENT }, Color32::TRANSPARENT, TEXT),
-        Kind::Plain => (Color32::TRANSPARENT, Color32::TRANSPARENT, if hovered { WHITE } else { MUTED }),
-        Kind::Warn => (if hovered { alpha(WARN, 0.12) } else { Color32::TRANSPARENT }, WARN, WARN),
-        Kind::Outline => (if hovered { alpha(TEXT, 0.12) } else { Color32::TRANSPARENT }, TEXT, TEXT),
-        Kind::Close if hovered => (DANGER_STRONG, DANGER_STRONG, WHITE),
-        Kind::Close => (Color32::TRANSPARENT, Color32::TRANSPARENT, TEXT),
+        Kind::Normal => (if hovered { LINE_STRONG } else { LINE }, none, TEXT),
+        Kind::Primary => (if hovered { ACCENT_HOVER } else { ACCENT_STRONG }, none, WHITE),
+        // заливка не світліша за 16 %: червоний текст на ній ≥ 4.5:1
+        Kind::Danger => (tint(DANGER, 0.12, 0.16), none, DANGER),
+        Kind::DangerOn => (DANGER_STRONG, none, WHITE),
+        Kind::Ghost => (if hovered { RAISED } else { none }, none, TEXT),
+        Kind::Plain => (none, none, if hovered { WHITE } else { MUTED }),
+        Kind::Warn => (tint(WARN, 0.14, 0.22), none, WARN),
+        Kind::Outline => (tint(TEXT, 0.10, 0.16), none, TEXT),
         // текст світлий: синій на ACCENT_SOFT поверх SURFACE — лише 4.46:1
-        Kind::Update => (ACCENT_SOFT, ACCENT, TEXT),
+        Kind::Update => (tint(ACCENT, 0.18, 0.26), none, TEXT),
         Kind::Toggled => (ACCENT_SOFT, ACCENT, TEXT),
-        Kind::Done => (Color32::TRANSPARENT, OK, OK),
+        Kind::Done => (alpha(OK, 0.14), none, OK),
     }
 }
 
@@ -1084,12 +1081,9 @@ pub fn segmented<T: PartialEq + Clone>(
     width: Option<f32>,
 ) -> bool {
     let mut changed = false;
-    egui::Frame::new()
-        .fill(RAISED)
-        .stroke(Stroke::new(1.0_f32, LINE))
-        .corner_radius(radius(R_MD))
-        .inner_margin(egui::Margin::same(S1 as i8))
-        .show(ui, |ui| {
+    egui::Frame::new().fill(RAISED).corner_radius(radius(R_MD)).inner_margin(egui::Margin::same(S1 as i8)).show(
+        ui,
+        |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let n = options.len().max(1) as f32;
@@ -1134,7 +1128,8 @@ pub fn segmented<T: PartialEq + Clone>(
                     }
                 }
             });
-        });
+        },
+    );
     changed
 }
 
@@ -1200,8 +1195,7 @@ pub fn alert(ui: &mut Ui, tone: Tone, title: &str, text: &str, action: Option<&s
     };
     let mut clicked = false;
     egui::Frame::new()
-        .fill(alpha(c, 0.10))
-        .stroke(Stroke::new(1.0_f32, alpha(c, 0.35)))
+        .fill(alpha(c, 0.12))
         .corner_radius(radius(R_MD))
         .inner_margin(egui::Margin::same(S3 as i8))
         .show(ui, |ui| {

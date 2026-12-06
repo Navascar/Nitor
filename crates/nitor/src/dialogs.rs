@@ -2570,13 +2570,7 @@ fn lib_card(ui: &mut Ui, r: Rect, fx: &LibModel) -> egui::Response {
     let r = nitor_ui::anim::lift_rect(r, h, 0.0, 2.0);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, library::title(&fx.m, &fx.n)));
     widgets::focus_ring(ui, &resp, r, R_LG);
-    ui.painter().rect(
-        r,
-        radius(R_LG),
-        RAISED,
-        Stroke::new(1.0_f32, LINE.lerp_to_gamma(LINE_STRONG, h)),
-        StrokeKind::Inside,
-    );
+    ui.painter().rect(r, radius(R_LG), RAISED.lerp_to_gamma(LINE, h), Stroke::NONE, StrokeKind::Inside);
     let inner = r.shrink(S3);
     let img = Rect::from_min_size(inner.min, vec2(inner.width(), 96.0));
     lib_image(ui, img, fx);
