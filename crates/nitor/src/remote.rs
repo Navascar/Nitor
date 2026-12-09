@@ -17,6 +17,8 @@ use crate::core::Core;
 pub const PORT: u16 = 8820;
 /// Невдалих спроб PIN до паузи.
 const TRIES: u32 = 5;
+/// Увесь запит має прийти за цей час: повільний пристрій не тримає пульт (і вимкнення «Спалаху»).
+const REQ_TIME: Duration = Duration::from_secs(3);
 /// Якщо телефон загубив зв'язок посеред «Спалаху», світло повертається саме.
 const FLASH_MAX: Duration = Duration::from_secs(20);
 
@@ -54,7 +56,11 @@ impl Drop for Server {
 struct State {
     sessions: Vec<String>,
     fails: u32,
+    /// Скільки разів поспіль вхід закривався: кожна наступна пауза довша.
+    lockouts: u32,
     locked_until: Option<Instant>,
+    /// PIN, за яким увійшли сесії: новий PIN виходить з усіх телефонів.
+    pin: Option<String>,
     sel: Vec<String>,
     flash_until: Option<Instant>,
 }
@@ -147,10 +153,15 @@ fn decode(s: &str) -> String {
 
 fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<()> {
     conn.set_nonblocking(false)?;
-    conn.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let deadline = Instant::now() + REQ_TIME;
     let mut buf = vec![];
     let mut chunk = [0u8; 4096];
     let req = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        conn.set_read_timeout(Some(left))?;
         let n = conn.read(&mut chunk)?;
         if n == 0 {
             return Ok(());
@@ -163,13 +174,20 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
             return respond(&mut conn, "413 Payload Too Large", "", "");
         }
     };
+    let pin = core.lock().engine.pin.clone();
+    if st.pin != pin {
+        st.sessions.clear();
+        st.pin = pin;
+    }
     let authed = req.token.as_ref().is_some_and(|t| st.sessions.contains(t));
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/") if authed => respond(&mut conn, "200 OK", "", &page(core, st)),
         ("GET", "/") => respond(&mut conn, "200 OK", "", &login(None)),
         ("POST", "/login") => {
-            if st.locked_until.is_some_and(|t| Instant::now() < t) {
-                return respond(&mut conn, "200 OK", "", &login(Some("Забагато спроб. Зачекайте хвилину.")));
+            if let Some(t) = st.locked_until.filter(|t| Instant::now() < *t) {
+                let min = (t - Instant::now()).as_secs().div_ceil(60).max(1);
+                let text = format!("Забагато спроб. Зачекайте {min} хв.");
+                return respond(&mut conn, "200 OK", "", &login(Some(&text)));
             }
             let pin = field(&req.body, "pin").unwrap_or_default();
             let ok = {
@@ -180,11 +198,13 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
                 st.fails += 1;
                 if st.fails >= TRIES {
                     st.fails = 0;
-                    st.locked_until = Some(Instant::now() + Duration::from_secs(60));
+                    st.locked_until = Some(Instant::now() + lock_time(st.lockouts));
+                    st.lockouts += 1;
                 }
                 return respond(&mut conn, "200 OK", "", &login(Some("Неправильний PIN.")));
             }
             st.fails = 0;
+            st.lockouts = 0;
             let token = uuid::Uuid::new_v4().simple().to_string();
             st.sessions.push(token.clone());
             if st.sessions.len() > 16 {
@@ -204,6 +224,11 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
         ("POST", _) => respond(&mut conn, "303 See Other", "Location: /\r\n", ""),
         _ => respond(&mut conn, "404 Not Found", "", "Не знайдено"),
     }
+}
+
+/// Пауза після `n`-ї поспіль серії невдалих PIN: 1, 5, далі 15 хв — підбір PIN стає довгим.
+fn lock_time(n: u32) -> Duration {
+    Duration::from_secs([60, 300, 900][n.min(2) as usize])
 }
 
 fn respond(conn: &mut TcpStream, status: &str, extra: &str, body: &str) -> std::io::Result<()> {
@@ -412,6 +437,11 @@ mod tests {
             Some("group:Ліва сторона")
         );
         assert_eq!(field("pin=12%", "pin").as_deref(), Some("12%"), "зламане кодування не падає");
+        assert_eq!(
+            [0, 1, 2, 9].map(|n| lock_time(n).as_secs()),
+            [60, 300, 900, 900],
+            "кожна серія помилок — довша пауза"
+        );
         assert_eq!(esc("<b \"x\">&"), "&lt;b &quot;x&quot;&gt;&amp;");
     }
 }
