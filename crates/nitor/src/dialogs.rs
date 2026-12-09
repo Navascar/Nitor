@@ -1038,7 +1038,6 @@ impl App {
                 let r = Rect::from_min_size(pos2(ui.cursor().min.x, row_top), vec2(w, CONTROL_H + 2.0 * S1));
                 ui.painter().rect_filled(r, 0.0, alpha(WARN, 0.08));
             }
-            ui.painter().hline(ui.cursor().min.x..=ui.cursor().min.x + w, row_top, Stroke::new(1.0_f32, LINE));
             ui.add_space(S1);
             ui.horizontal(|ui| {
                 let name = st.patch_names.entry(f.id.clone()).or_insert_with(|| f.name.clone());
@@ -1519,17 +1518,15 @@ impl App {
             ui.add_space(S2);
             ui.label(widgets::muted(*g));
             ui.add_space(S1);
-            egui::Frame::new()
-                .fill(BG)
-                .stroke(Stroke::new(1.0_f32, LINE))
-                .corner_radius(radius(R_MD))
-                .inner_margin(egui::Margin::same(S1 as i8))
-                .show(ui, |ui| {
+            egui::Frame::new().fill(BG).corner_radius(radius(R_MD)).inner_margin(egui::Margin::same(S1 as i8)).show(
+                ui,
+                |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (id, label) in rows {
                         self.midi_row(ui, id, label);
                     }
-                });
+                },
+            );
         }
     }
 
@@ -1621,19 +1618,17 @@ impl App {
             ui.label(widgets::muted(*g));
             ui.add_space(S1);
             // група — на окремій плашці
-            egui::Frame::new()
-                .fill(BG)
-                .stroke(Stroke::new(1.0_f32, LINE))
-                .corner_radius(radius(R_MD))
-                .inner_margin(egui::Margin::same(S1 as i8))
-                .show(ui, |ui| {
+            egui::Frame::new().fill(BG).corner_radius(radius(R_MD)).inner_margin(egui::Margin::same(S1 as i8)).show(
+                ui,
+                |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for e in rows {
                         if let Entry::Action { id, label, keys } = e {
                             self.key_row(ui, st, &custom, id, label, keys);
                         }
                     }
-                });
+                },
+            );
         }
         ui.add_space(S3);
         if btn("Відновити стандартні").icon("reset").show(ui).clicked() && !self.v.hotkeys.is_empty()
