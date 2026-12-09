@@ -570,7 +570,8 @@ impl eframe::App for Gui {
                         });
                     });
                 });
-                ui.min_rect().height()
+                // висота за курсором: min_rect центральної панелі завжди з вікно, з ним вікно стискалося по 2 px за кадр
+                ui.cursor().top() + ui.max_rect().top()
             });
         let h = panel.inner.ceil();
         if (h - self.height).abs() > 0.5 {
