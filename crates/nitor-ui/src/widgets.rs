@@ -522,6 +522,30 @@ fn slider_impl(
             }
         }
     }
+    // колесико над повзунком: клацання — 5 % діапазону, із Shift — на одиницю; список під ним тоді не гортається
+    if resp.hovered() && resp.enabled() {
+        let (d, fine) = ui.input_mut(|i| {
+            let d = i.raw_scroll_delta.x + i.raw_scroll_delta.y;
+            if i.smooth_scroll_delta != Vec2::ZERO || d != 0.0 {
+                i.smooth_scroll_delta = Vec2::ZERO;
+                i.raw_scroll_delta = Vec2::ZERO;
+            }
+            (d, i.modifiers.shift)
+        });
+        // тачпад дає дрібні зсуви: накопичуємо до одного клацання (egui рахує клацання як 40 pt)
+        let acc_id = resp.id.with("wheel");
+        let acc = ui.data(|m| m.get_temp::<f32>(acc_id)).unwrap_or(0.0) + d;
+        let notches = (acc / 40.0).trunc();
+        ui.data_mut(|m| m.insert_temp(acc_id, acc - notches * 40.0));
+        if notches != 0.0 {
+            let step = if fine { 1.0 } else { ((max - min) / 20.0).round().max(1.0) };
+            let v = (*value + notches * step).clamp(min, max);
+            if v != *value {
+                *value = v;
+                resp.mark_changed();
+            }
+        }
+    }
     if resp.has_focus() {
         let step = if ui.input(|i| i.modifiers.shift) { 10.0 } else { 1.0 };
         let mut v = *value;
@@ -1306,5 +1330,30 @@ mod tests {
         let texts = painted_texts(&out);
         assert!(texts.iter().any(|t| t == "Скасувати"), "назва повністю: {texts:?}");
         assert!(texts.iter().all(|t| !t.contains('…')), "без трикрапки: {texts:?}");
+    }
+
+    #[test]
+    fn wheel_moves_slider() {
+        let ctx = egui::Context::default();
+        let mut v = 100.0_f32;
+        let mut frame = |events: Vec<egui::Event>, t: f64| {
+            let input = egui::RawInput { events, time: Some(t), ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    slider(ui, &mut v, 0.0, 255.0, ACCENT, 200.0);
+                });
+            });
+        };
+        let wheel = |y: f32| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, y),
+            modifiers: Default::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(egui::pos2(60.0, 16.0))], 0.0);
+        frame(vec![wheel(1.0)], 0.1);
+        frame(vec![wheel(-2.0)], 0.2);
+        drop(frame);
+        // 5 % від 255 — крок 13: угору на клацання, униз на два
+        assert_eq!(v, 87.0);
     }
 }
