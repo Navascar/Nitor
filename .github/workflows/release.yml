@@ -67,7 +67,11 @@ jobs:
         run: |
           [ -n "$NITOR_SIGN_KEY" ] || { echo "::error::Немає секрету NITOR_SIGN_KEY — реліз без підпису не випускаємо"; exit 1; }
           trap 'rm -f key.pem setup.sha256' EXIT
-          printf '%s\n' "$NITOR_SIGN_KEY" > key.pem
+          # ключ могли вставити з рядками BEGIN/END чи без них, одним рядком чи з \r\n — лишаємо сам base64
+          BODY=$(printf '%s' "$NITOR_SIGN_KEY" | sed -E 's/-----[A-Z ]+-----//g' | tr -d ' \t\r\n')
+          printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "$BODY" > key.pem
+          openssl pkey -in key.pem -noout 2>/dev/null ||
+            { echo "::error::NITOR_SIGN_KEY — не секретний ключ: вставте весь вміст nitor-sign.pem"; exit 1; }
           PUB=$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \r\n')
           [ "$PUB" = "$(tr -d ' \r\n' < assets/update-key.hex)" ] ||
             { echo "::error::NITOR_SIGN_KEY не збігається з assets/update-key.hex"; exit 1; }
