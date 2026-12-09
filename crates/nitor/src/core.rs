@@ -49,10 +49,10 @@ impl Core {
     }
 
     /// Виконує команду; помилка — текст для сповіщення.
-    pub fn send(&self, cmd: Command) -> Result<Option<String>, String> {
+    pub fn send(&self, cmd: Command) -> nitor_core::Result<Option<String>> {
         let now = self.now();
         let mut s = self.lock();
-        s.engine.handle(cmd, now).map_err(|e| e.0)?;
+        s.engine.handle(cmd, now)?;
         Ok(s.engine.pop_notice())
     }
 
@@ -76,9 +76,9 @@ impl Core {
                         let off = crate::winshell::local_offset_min();
                         let e = &s.engine;
                         for a in nitor_core::schedule::due(&e.schedule, e.place.as_ref(), utc + off as i64, off) {
-                            log::info!("Розклад: {a}");
+                            log::info!("Schedule: {a}");
                             if let Err(err) = s.engine.scheduled(&a, now) {
-                                log::warn!("Розклад: {a} не виконано: {err}");
+                                log::warn!("Schedule: {a} failed: {}", err.log);
                             }
                         }
                     }
@@ -88,7 +88,7 @@ impl Core {
                 s.output.set_frame(&frame);
                 if s.engine.save_due(now) {
                     if let Err(e) = s.engine.save(now) {
-                        log::error!("Не вдалося зберегти налаштування: {e}");
+                        log::error!("Could not save settings: {}", e.log);
                     }
                 }
             }
@@ -106,7 +106,7 @@ impl Core {
         let mut s = self.lock();
         if s.engine.is_dirty() {
             if let Err(e) = s.engine.save(now) {
-                log::error!("Не вдалося зберегти налаштування: {e}");
+                log::error!("Could not save settings: {}", e.log);
             }
         }
         if blackout {

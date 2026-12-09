@@ -29,10 +29,12 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start(core: Core, port: u16) -> Result<Server, String> {
-        let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
-            _ => nitor_core::error::io_text(&e),
+    pub fn start(core: Core, port: u16) -> nitor_core::Result<Server> {
+        let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| {
+            nitor_core::Error::new(|| match e.kind() {
+                std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
+                _ => nitor_core::error::io_text(&e),
+            })
         })?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -41,7 +43,7 @@ impl Server {
             .name("remote".into())
             .spawn(move || serve(&listener, &core, &s))
             .map_err(|e| e.to_string())?;
-        log::info!("Пульт з телефона: порт {port}");
+        log::info!("Phone remote: port {port}");
         Ok(Server { port, stop })
     }
 }
@@ -76,7 +78,7 @@ fn serve(listener: &TcpListener, core: &Core, stop: &AtomicBool) {
         match listener.accept() {
             Ok((conn, _)) => {
                 if let Err(e) = handle(conn, core, &mut st) {
-                    log::debug!("Пульт: {e}");
+                    log::debug!("Phone remote: {e}");
                 }
             }
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
@@ -277,7 +279,7 @@ fn act(core: &Core, st: &mut State, body: &str) {
     };
     if let Some(c) = cmd {
         if let Err(e) = core.send(c) {
-            log::warn!("Пульт: {e}");
+            log::warn!("Phone remote: {}", e.log);
         }
     }
 }

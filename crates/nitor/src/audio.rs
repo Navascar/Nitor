@@ -25,14 +25,14 @@ impl Audio {
         let (s, e) = (stop.clone(), error.clone());
         let spawned = std::thread::Builder::new().name("audio".into()).spawn(move || {
             if let Err(err) = run(&core, source, &s) {
-                log::warn!("Звук для ударів недоступний: {err}");
-                *e.lock().unwrap() = err;
+                log::warn!("Beat audio unavailable: {}", err.log);
+                *e.lock().unwrap() = err.text;
             }
         });
         if spawned.is_err() {
             *error.lock().unwrap() = t!("не вдалося запустити потік звуку").into();
         }
-        log::info!("Звук для ударів: {source:?}");
+        log::info!("Beat audio: {source:?}");
         Audio { source, stop, error }
     }
 }
@@ -52,7 +52,7 @@ fn feed(core: &Core, det: &mut BeatDetector, mono: &[f32]) {
 }
 
 #[cfg(windows)]
-fn run(core: &Core, source: AudioSource, stop: &AtomicBool) -> Result<(), String> {
+fn run(core: &Core, source: AudioSource, stop: &AtomicBool) -> nitor_core::Result<()> {
     use std::collections::VecDeque;
     use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat, initialize_mta};
 
@@ -95,8 +95,8 @@ fn run(core: &Core, source: AudioSource, stop: &AtomicBool) -> Result<(), String
 }
 
 #[cfg(not(windows))]
-fn run(core: &Core, _source: AudioSource, _stop: &AtomicBool) -> Result<(), String> {
+fn run(core: &Core, _source: AudioSource, _stop: &AtomicBool) -> nitor_core::Result<()> {
     let _ = feed; // викликається лише у Windows
     let _ = core;
-    Err(t!("звук доступний лише у Windows, користуйтеся тапом").into())
+    Err(nitor_core::Error::new(|| t!("звук доступний лише у Windows, користуйтеся тапом").into()))
 }

@@ -488,7 +488,7 @@ mod tests {
         assert!(validate_profile(&roles(&["r", "g", "=10", "macro"])).is_ok());
         assert!(validate_profile(&[]).is_err());
         let e = validate_profile(&roles(&["r", "x", "=300"])).unwrap_err();
-        assert_eq!(e.0, "невідомі ролі каналів: x, =300");
+        assert_eq!(e.text, "невідомі ролі каналів: x, =300");
     }
 
     #[test]

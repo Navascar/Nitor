@@ -604,10 +604,10 @@ fn scene_file_busy_addresses_and_bad_file() {
     let mut b = Engine::new();
     add_named(&mut b, "RGBW (4 кан.)", 1, "Інший");
     let err = import(&mut b, &data).unwrap_err();
-    assert!(err.0.contains("зіставити"));
+    assert!(err.text.contains("зіставити"));
     assert!(!b.show.scenes.contains_key("S"));
     assert_eq!(b.show.fixtures.len(), 1);
-    assert!(import(&mut b, &json!({"hello": 1})).unwrap_err().0.contains("не файл сцени"));
+    assert!(import(&mut b, &json!({"hello": 1})).unwrap_err().text.contains("не файл сцени"));
     // власний профіль з іншого комп'ютера приходить разом із приладом
     ok(
         &mut a,

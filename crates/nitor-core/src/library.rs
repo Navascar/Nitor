@@ -135,7 +135,7 @@ fn library() -> &'static Library {
         models.extend(clones());
         match decode(LIBRARY_GZ) {
             Ok(base) => models.extend(base),
-            Err(e) => log::error!("Не вдалося завантажити бібліотеку приладів: {e}"),
+            Err(e) => log::error!("Could not load the fixture library: {e}"),
         }
         let mut by_key = HashMap::new();
         for (i, m) in models.iter().enumerate() {

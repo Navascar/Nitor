@@ -20,10 +20,12 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start(core: Core, port: u16) -> Result<Server, String> {
-        let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
-            _ => nitor_core::error::io_text(&e),
+    pub fn start(core: Core, port: u16) -> nitor_core::Result<Server> {
+        let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| {
+            nitor_core::Error::new(|| match e.kind() {
+                std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
+                _ => nitor_core::error::io_text(&e),
+            })
         })?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -32,8 +34,8 @@ impl Server {
             .name("os2l".into())
             .spawn(move || accept(&listener, &core, &s))
             .map_err(|e| e.to_string())?;
-        let mdns = announce(port).map_err(|e| log::warn!("OS2L: не вдалося оголосити в мережі: {e}")).ok();
-        log::info!("OS2L: сервер на порту {port}");
+        let mdns = announce(port).map_err(|e| log::warn!("OS2L: could not announce on the network: {e}")).ok();
+        log::info!("OS2L: server on port {port}");
         Ok(Server { port, stop, mdns })
     }
 }
@@ -67,7 +69,7 @@ fn accept(listener: &TcpListener, core: &Core, stop: &Arc<AtomicBool>) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((mut conn, addr)) => {
-                log::info!("OS2L: підключився {addr}");
+                log::info!("OS2L: {addr} connected");
                 let (core, stop) = (core.clone(), stop.clone());
                 let _ = std::thread::Builder::new().name("os2l-conn".into()).spawn(move || {
                     // у Windows прийняте з'єднання успадковує неблокувальний режим слухача
@@ -101,7 +103,7 @@ fn accept(listener: &TcpListener, core: &Core, stop: &Arc<AtomicBool>) {
                             Err(_) => break,
                         }
                     }
-                    log::info!("OS2L: {addr} від'єднався");
+                    log::info!("OS2L: {addr} disconnected");
                 });
             }
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
@@ -119,6 +121,6 @@ fn handle(core: &Core, m: Os2l) {
         Os2l::Button(..) => Ok(None),
     };
     if let Err(e) = r {
-        log::warn!("OS2L: {e}");
+        log::warn!("OS2L: {}", e.log);
     }
 }

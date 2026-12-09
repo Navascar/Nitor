@@ -1,15 +1,32 @@
 use crate::t;
 use std::fmt;
 
-/// Помилка дії користувача або даних. Текст — українською, його показує інтерфейс.
+/// Помилка дії користувача або даних: `text` — мовою інтерфейсу (його показує інтерфейс),
+/// `log` — англійською для журналу.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub String);
+pub struct Error {
+    pub text: String,
+    pub log: String,
+}
+
+impl Error {
+    /// Текст, однаковий для показу й журналу (системний, назва порту тощо).
+    pub fn msg(s: impl Into<String>) -> Error {
+        let text = s.into();
+        Error { log: text.clone(), text }
+    }
+
+    /// `f` обчислюється двічі: мовою інтерфейсу й англійською.
+    pub fn new(f: impl Fn() -> String) -> Error {
+        Error { text: f(), log: crate::i18n::english(&f) }
+    }
+}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.text)
     }
 }
 
@@ -17,7 +34,7 @@ impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error(io_text(&e))
+        Error::new(|| io_text(&e))
     }
 }
 
@@ -49,18 +66,27 @@ pub fn io_text(e: &std::io::Error) -> String {
 
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
-        Error(e.to_string())
+        Error::msg(e.to_string())
     }
 }
 
 /// `bail!("текст {}", x)` — повернути помилку з функції.
 #[macro_export]
 macro_rules! bail {
-    ($($arg:tt)*) => { return Err($crate::Error(format!($($arg)*))) };
+    ($($arg:tt)*) => { return Err($crate::Error::new(|| format!($($arg)*))) };
 }
 
 /// Створити помилку без виходу з функції.
 #[macro_export]
 macro_rules! err {
-    ($($arg:tt)*) => { $crate::Error(format!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::Error::new(|| format!($($arg)*)) };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn log_text_is_english() {
+        let e = crate::err!("{}: {}", "COM3", crate::t!("сокет закрито"));
+        assert_eq!((e.text.as_str(), e.log.as_str()), ("COM3: сокет закрито", "COM3: socket closed"));
+    }
 }

@@ -105,10 +105,10 @@ fn main() {
     }
     if args.install_winusb {
         logging::init(paths::log_path(), args.verbose);
-        match winshell::install_winusb() {
-            Ok(()) => log::info!("Драйвер WinUSB для uDMX встановлено"),
+        match nitor_core::i18n::english(winshell::install_winusb) {
+            Ok(()) => log::info!("WinUSB driver for uDMX installed"),
             Err(e) => {
-                log::error!("Драйвер WinUSB не встановлено: {e}");
+                log::error!("WinUSB driver not installed: {e}");
                 std::process::exit(1);
             }
         }
@@ -153,8 +153,8 @@ fn main() {
         || std::env::var_os("NITOR_SCREENSHOT_SPLASH").is_some())
         && std::env::var_os("NITOR_NO_SPLASH").is_none();
     logging::init(paths::log_path(), args.verbose);
-    log::info!("Nitor {} запускається, налаштування: {}", nitor_core::VERSION, args.config.display());
-    std::panic::set_hook(Box::new(|info| log::error!("Збій: {info}")));
+    log::info!("Nitor {} starting, settings: {}", nitor_core::VERSION, args.config.display());
+    std::panic::set_hook(Box::new(|info| log::error!("Crash: {info}")));
     updater.start();
 
     let engine = nitor_core::Engine::load(&args.config);
@@ -226,12 +226,12 @@ fn main() {
         }),
     );
     if let Err(e) = result {
-        log::error!("Не вдалося відкрити вікно: {e}");
+        log::error!("Could not open the window: {e}");
     }
     // програма завершується: світло гасне (крім перезапуску для оновлення)
     let updating = updater.info().status == update::Status::Restarting;
     core.shutdown(!updating);
-    log::info!("Nitor завершено");
+    log::info!("Nitor exited");
 }
 
 /// Скільки секунд після попереднього Esc (знятий вибір, закрите вікно) Esc не питає про кінець редагування вигляду.
@@ -263,13 +263,13 @@ impl eframe::App for App {
 
         // інсталятор оновлення запущено — програма завершується, світло не гасне
         if self.updater.info().status == update::Status::Restarting && !self.quitting {
-            log::info!("Оновлення: перезапуск");
+            log::info!("Update: restarting");
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
         if self.quit_request.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            log::info!("Інсталятор просить завершити роботу");
+            log::info!("Installer asked to quit");
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;

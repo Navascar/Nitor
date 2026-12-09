@@ -9,7 +9,7 @@ pub fn set_renderer(o: &mut eframe::NativeOptions) {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: all, ..Default::default() });
     let gpus: Vec<_> = instance.enumerate_adapters(all).into_iter().map(|a| a.get_info()).collect();
     for i in &gpus {
-        log::info!("Відеоадаптер: {} ({:?}, {:?})", i.name, i.backend, i.device_type);
+        log::info!("Graphics adapter: {} ({:?}, {:?})", i.name, i.backend, i.device_type);
     }
     let hw = |i: &&wgpu::AdapterInfo| i.device_type != wgpu::DeviceType::Cpu;
     let primary = |i: &&wgpu::AdapterInfo| i.backend != wgpu::Backend::Gl;
@@ -25,5 +25,5 @@ pub fn set_renderer(o: &mut eframe::NativeOptions) {
     let mut setup = WgpuSetupCreateNew::default();
     setup.instance_descriptor.backends = wgpu::Backends::PRIMARY;
     o.wgpu_options = WgpuConfiguration { wgpu_setup: WgpuSetup::CreateNew(setup), ..Default::default() };
-    log::info!("Рендер вікна: {:?}", o.renderer);
+    log::info!("Window renderer: {:?}", o.renderer);
 }

@@ -15,11 +15,11 @@ pub const LICENSES_TEXT: &str = include_str!("../../../THIRD_PARTY_LICENSES.md")
 /// Стиснена програма, вкладена під час збирання.
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
 
-pub fn payload() -> Result<Vec<u8>, String> {
+pub fn payload() -> nitor_core::Result<Vec<u8>> {
     let mut out = Vec::new();
     flate2::read::DeflateDecoder::new(PAYLOAD).read_to_end(&mut out).map_err(|e| e.to_string())?;
     if out.is_empty() {
-        return Err(t!("це збірка інсталятора без програми").into());
+        return Err(nitor_core::Error::new(|| t!("це збірка інсталятора без програми").into()));
     }
     Ok(out)
 }
@@ -109,11 +109,13 @@ pub fn uninstall_files(
     data_dir: &Path,
     removal: &Removal,
     except: Option<&Path>,
-) -> Result<Removed, String> {
+) -> nitor_core::Result<Removed> {
     // захист: видаляємо лише теку, схожу на теку Nitor
     let looks_like = app_dir.join(APP_EXE).exists() || app_dir.join(UNINSTALL_EXE).exists();
     if !looks_like {
-        return Err(t!("Тека {dir} не схожа на теку Nitor — її не видалено.", dir = app_dir.display()));
+        return Err(nitor_core::Error::new(|| {
+            t!("Тека {dir} не схожа на теку Nitor — її не видалено.", dir = app_dir.display())
+        }));
     }
     let mut failed = vec![];
     if !same_file(app_dir, data_dir) {
@@ -129,7 +131,8 @@ pub fn uninstall_files(
         Removal::ProgramOnly => out.data_kept = config.exists(),
         Removal::WithData(parts) => {
             if !parts.is_empty() {
-                let removed = userdata::apply(&config, parts).map_err(|e| t!("Дані не видалено: {e}", e = e))?;
+                let removed = userdata::apply(&config, parts)
+                    .map_err(|e| nitor_core::Error::new(|| t!("Дані не видалено: {e}", e = e)))?;
                 out.data_kept = !removed;
             } else {
                 out.data_kept = config.exists();

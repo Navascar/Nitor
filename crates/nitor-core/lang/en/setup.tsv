@@ -1,16 +1,12 @@
 # Переклад інсталятора (crates/nitor-setup)
 Nitor {v} — видалення	Nitor {v} — uninstall
-Nitor {v} — видалення з {dir}	Nitor {v} — uninstalling from {dir}
 Nitor {v} — встановлення	Nitor {v} — setup
-Nitor {v} — встановлення в {dir}	Nitor {v} — installing to {dir}
-Nitor {v} — оновлення в {dir}	Nitor {v} — updating in {dir}
 Nitor видалено	Nitor has been uninstalled
 Nitor встановлено	Nitor is installed
 Nitor не закрився	Nitor did not close
 Виберіть порожню теку або теку, де вже встановлено Nitor.	Choose an empty folder or the folder where Nitor is already installed.
 Видалення Nitor	Uninstall Nitor
 Видалення…	Uninstalling…
-Видалено {path}	Deleted {path}
 Видалити також збережені дані. Можна вибрати, які саме.	Also delete saved data. You can choose which.
 Власні профілі каналів	Custom channel profiles
 Встановити	Install
@@ -29,17 +25,11 @@ Nitor не закрився	Nitor did not close
 Копіювання файлів	Copying files
 Лише програму	Program only
 Мова програми	App language
-Мову не збережено: {e}	Language was not saved: {e}
 Налаштування: DMX-інтерфейс, яскравість і гарячі клавіші	Settings: DMX interface, master and keyboard shortcuts
 Не вдалося видалити Nitor	Could not uninstall Nitor
-Не вдалося видалити {path}	Could not delete {path}
-Не вдалося видалити {path}: {e}	Could not delete {path}: {e}
 Не вдалося встановити	Installation failed
 Не вдалося закрити Nitor. Закрийте програму й спробуйте ще раз.	Could not close Nitor. Close the app and try again.
-Не вдалося запустити Nitor: {e}	Could not launch Nitor: {e}
-Не вдалося створити вікно: {e}\n	Could not create the window: {e}\n
 Оберіть, що видалити з комп'ютера.	Choose what to remove from this computer.
-Оновлено, Nitor запущено	Updated, Nitor launched
 Права адміністратора не потрібні.	Administrator rights are not required.
 Прилади та профілі їхніх моделей	Fixtures and their model profiles
 Програму разом із даними	Program and data
@@ -51,7 +41,6 @@ Nitor не закрився	Nitor did not close
 Тека встановлення	Install folder
 У теці {dir} уже є інші файли. Виберіть порожню теку або теку, де вже встановлено Nitor.	The folder {dir} already has other files. Choose an empty folder or the folder where Nitor is already installed.
 Щоб зберегти окрему сцену, спершу збережіть її у файл: меню сцени → «Зберегти у файл…».	To keep a single scene, save it to a file first: scene menu → “Save to file…”.
-Ярлик {link}: {e}	Shortcut {link}: {e}
 Ярлики	Shortcuts
 Ярлики на робочому столі та в меню «Пуск»	Desktop and Start menu shortcuts
 це збірка інсталятора без програми	this is an installer build without the app

@@ -1827,6 +1827,6 @@ fn program_rgb(p: &crate::fixtures::Program) -> [u8; 3] {
 
 impl From<String> for Error {
     fn from(s: String) -> Self {
-        Error(s)
+        Error::msg(s)
     }
 }

@@ -477,7 +477,7 @@ impl App {
             }
             Ok(None) => true,
             Err(e) => {
-                self.toast(&e, false);
+                self.toast(&e.text, false);
                 false
             }
         };
@@ -741,8 +741,8 @@ impl App {
             match crate::os2l::Server::start(self.core.clone(), port) {
                 Ok(s) => self.os2l = Some(s),
                 Err(e) => {
-                    log::warn!("OS2L: {e}");
-                    self.os2l_error = Some((port, e));
+                    log::warn!("OS2L: {}", e.log);
+                    self.os2l_error = Some((port, e.text));
                 }
             }
         }
@@ -762,8 +762,8 @@ impl App {
             match crate::remote::Server::start(self.core.clone(), port) {
                 Ok(s) => self.remote = Some(s),
                 Err(e) => {
-                    log::warn!("Пульт: {e}");
-                    self.remote_error = Some((port, e));
+                    log::warn!("Phone remote: {}", e.log);
+                    self.remote_error = Some((port, e.text));
                 }
             }
         }
@@ -810,8 +810,8 @@ impl App {
                 self.midi_leds();
             }
             Err(e) => {
-                log::warn!("MIDI недоступне: {e}");
-                self.midi_error = e;
+                log::warn!("MIDI unavailable: {}", e.log);
+                self.midi_error = e.text;
             }
         }
     }

@@ -36,7 +36,7 @@ impl Midi {
 
 // shortcut: порти відкриваються один раз; контролер, підключений пізніше, — кнопкою «Перепідключити»
 #[cfg(windows)]
-pub fn open(ctx: egui::Context) -> Result<Midi, String> {
+pub fn open(ctx: egui::Context) -> nitor_core::Result<Midi> {
     let (tx, rx) = channel();
     let mut ins = vec![];
     let mut names = vec![];
@@ -58,11 +58,11 @@ pub fn open(ctx: egui::Context) -> Result<Midi, String> {
         );
         match conn {
             Ok(c) => {
-                log::info!("MIDI-вхід: {name}");
+                log::info!("MIDI input: {name}");
                 ins.push(c);
                 names.push(name);
             }
-            Err(e) => log::warn!("MIDI-вхід {name} недоступний: {e}"),
+            Err(e) => log::warn!("MIDI input {name} unavailable: {e}"),
         }
     }
     let out = midir::MidiOutput::new("Nitor").ok().and_then(|o| {
@@ -75,8 +75,8 @@ pub fn open(ctx: egui::Context) -> Result<Midi, String> {
 }
 
 #[cfg(not(windows))]
-pub fn open(_ctx: egui::Context) -> Result<Midi, String> {
+pub fn open(_ctx: egui::Context) -> nitor_core::Result<Midi> {
     let (_tx, rx) = channel();
     let _ = Midi { rx, names: vec![] };
-    Err(nitor_core::t!("MIDI-контролери працюють лише у Windows").into())
+    Err(nitor_core::Error::new(|| nitor_core::t!("MIDI-контролери працюють лише у Windows").into()))
 }

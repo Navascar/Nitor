@@ -1237,12 +1237,12 @@ impl App {
     }
 
     fn tab_schedule(&mut self, ui: &mut Ui) {
-        use nitor_core::schedule::{At, CITIES, Event, Place, all_days, minute_of};
+        use nitor_core::schedule::{At, CITIES, Event, Place, all_days, city_label, minute_of};
         // місце для сходу й заходу сонця
         widgets::field_label(ui, t!("Місто для сходу й заходу сонця"));
         let custom = "Свої координати".to_string();
         let mut opts: Vec<(String, String)> = vec![(String::new(), t!("Не вибрано").into())];
-        opts.extend(CITIES.iter().map(|c| (c.0.to_string(), c.0.to_string())));
+        opts.extend(CITIES.iter().map(|c| (c.0.to_string(), city_label(c.0).to_string())));
         opts.push((custom.clone(), t!("Свої координати").into()));
         let cur = self.v.place.clone();
         let mut name = cur.as_ref().map(|p| p.name.clone()).unwrap_or_default();

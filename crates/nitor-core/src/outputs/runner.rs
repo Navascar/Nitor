@@ -158,9 +158,13 @@ fn run(s: &Shared, mut driver: Box<dyn Driver>, timing: Timing) {
                     info.status = driver.status();
                     match info.lost_since.take() {
                         Some(t) => {
-                            log::info!("Вихід {} відновлено, зв'язку не було {} с", info.kind, t.elapsed().as_secs())
+                            log::info!(
+                                "Output {} restored after {} s without connection",
+                                info.kind,
+                                t.elapsed().as_secs()
+                            )
                         }
-                        None => log::info!("Вихід {} відкрито", info.kind),
+                        None => log::info!("Output {} opened", info.kind),
                     }
                 }
                 Err(e) => {
@@ -168,7 +172,7 @@ fn run(s: &Shared, mut driver: Box<dyn Driver>, timing: Timing) {
                     let mut info = s.info.lock().unwrap();
                     if info.status != status {
                         // не засмічуємо журнал однаковими повідомленнями
-                        log::warn!("Не вдалося відкрити {}: {e}", info.kind);
+                        log::warn!("Could not open {}: {}", info.kind, e.log);
                     }
                     info.status = status;
                     drop(info);
@@ -215,7 +219,7 @@ fn run(s: &Shared, mut driver: Box<dyn Driver>, timing: Timing) {
             }
             Err(e) => {
                 let mut info = s.info.lock().unwrap();
-                log::warn!("Помилка відправки {}: {e}", info.kind);
+                log::warn!("Send error on {}: {}", info.kind, e.log);
                 info.status = format!("Помилка: {e}");
                 info.ok = false;
                 info.lost_since = Some(Instant::now());
@@ -287,7 +291,7 @@ mod tests {
     struct Failing;
     impl Driver for Failing {
         fn open(&mut self) -> Result<()> {
-            Err(crate::Error("немає пристрою".into()))
+            Err(crate::Error::msg("немає пристрою"))
         }
         fn send(&mut self, _: &Frame) -> Result<()> {
             Ok(())
@@ -309,14 +313,14 @@ mod tests {
         fn open(&mut self) -> Result<()> {
             self.1 += 1;
             if self.1 == 2 {
-                return Err(crate::Error("немає пристрою".into()));
+                return Err(crate::Error::msg("немає пристрою"));
             }
             Ok(())
         }
         fn send(&mut self, frame: &Frame) -> Result<()> {
             self.0 += 1;
             if self.0 == 1 {
-                return Err(crate::Error("пристрій від'єднано".into()));
+                return Err(crate::Error::msg("пристрій від'єднано"));
             }
             self.2.lock().unwrap().push(*frame);
             Ok(())

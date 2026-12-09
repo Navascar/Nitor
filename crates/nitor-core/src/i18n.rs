@@ -49,7 +49,19 @@ pub fn set_lang(l: Lang) {
 }
 
 pub fn lang() -> Lang {
-    if LANG.load(Ordering::Relaxed) == Lang::En as u8 { Lang::En } else { Lang::Uk }
+    if FORCE_EN.with(|f| f.get()) || LANG.load(Ordering::Relaxed) == Lang::En as u8 { Lang::En } else { Lang::Uk }
+}
+
+thread_local! {
+    static FORCE_EN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Виконує `f` англійською лише в цьому потоці — для журналу, який завжди англійською.
+pub fn english<R>(f: impl FnOnce() -> R) -> R {
+    let was = FORCE_EN.with(|c| c.replace(true));
+    let r = f();
+    FORCE_EN.with(|c| c.set(was));
+    r
 }
 
 /// Мова системи поза Windows (змінні `LC_ALL`, `LC_MESSAGES`, `LANG`); у Windows її дає `winshell`/`sys`.
@@ -153,6 +165,7 @@ mod tests {
         assert_eq!(Lang::from_locale("uk_UA.UTF-8"), Lang::Uk);
         assert_eq!(Lang::from_locale("de-DE"), Lang::En);
         assert_eq!(plural(22, "a", "b", "c"), "b");
+        assert_eq!(english(lang), Lang::En);
         assert_eq!(parse_table("# x\nа\\nб\tc\\td\n"), vec![("а\nб".into(), "c\td".into())]);
     }
 }

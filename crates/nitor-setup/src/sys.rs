@@ -189,7 +189,7 @@ mod imp {
     }
     pub fn notify_shell() {}
     pub fn register(_app_dir: &Path, info: &RegInfo) -> Result<(), String> {
-        log::debug!("{UNINST_KEY}: {} ({} КБ), {APP_ID}", info.version, info.size_kb);
+        log::debug!("{UNINST_KEY}: {} ({} KB), {APP_ID}", info.version, info.size_kb);
         Ok(())
     }
     pub fn unregister() {}

@@ -74,7 +74,7 @@ impl App {
         let u = self.updater.info();
         let waited = if u.checked { f64::MAX } else { t0.elapsed().as_secs_f64() };
         if decide(&u, waited, false) == SplashPhase::Open {
-            log::info!("Вікно запуску не потрібне: програма відкривається через {:.1} с", t0.elapsed().as_secs_f64());
+            log::info!("Startup window not needed: app opens after {:.1} s", t0.elapsed().as_secs_f64());
             return true;
         }
         // рідкісний випадок: оновлення знайшлося (або перевірка триває), а вікно вже головного розміру
@@ -96,11 +96,11 @@ impl App {
         let u = self.updater.info();
         let phase = decide(&u, sp.t0.elapsed().as_secs_f64(), sp.requested);
         if sp.logged != Some(phase) {
-            log::info!("Вікно запуску: {phase:?}");
+            log::info!("Startup window: {phase:?}");
             sp.logged = Some(phase);
         }
         if phase == SplashPhase::Open {
-            log::info!("Вікно запуску: відкриття програми через {:.1} с", sp.t0.elapsed().as_secs_f64());
+            log::info!("Startup window: opening the app after {:.1} s", sp.t0.elapsed().as_secs_f64());
             return true;
         }
         if ctx.input(|i| i.viewport().close_requested()) {

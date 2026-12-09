@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use egui::{Align, Layout, RichText, Sense, Stroke, vec2};
 use install::{APP_EXE, Removal, UNINSTALL_EXE};
 use nitor_core::i18n::{self, Lang};
-use nitor_core::t;
 use nitor_core::userdata::Part;
+use nitor_core::{Error, t};
 use nitor_ui::theme::*;
 use nitor_ui::widgets::{self, Kind, btn, icon_btn};
 
@@ -98,8 +98,9 @@ fn note(job: &Shared, line: impl Into<String>) {
     job.lock().unwrap().log.push(line);
 }
 
-fn step(job: &Shared, status: &str, pct: f32) {
-    note(job, status);
+/// Крок роботи: `log` — англійською в журнал, `status` — мовою вікна.
+fn step(job: &Shared, log: &str, status: &str, pct: f32) {
+    note(job, log);
     let mut j = job.lock().unwrap();
     j.status = status.into();
     j.pct = pct;
@@ -113,21 +114,23 @@ struct Shortcuts {
 }
 
 /// `lang` — мова, вибрана у вікні: записується в налаштування програми.
-fn run_install(job: &Shared, sc: Shortcuts, app_dir: &Path, lang: Option<Lang>) -> Result<String, String> {
-    note(job, t!("Nitor {v} — встановлення в {dir}", v = VERSION, dir = app_dir.display()));
+fn run_install(job: &Shared, sc: Shortcuts, app_dir: &Path, lang: Option<Lang>) -> nitor_core::Result<String> {
+    note(job, format!("Nitor {VERSION}: installing to {}", app_dir.display()));
     if !install::dir_usable(app_dir) {
-        return Err(t!(
-            "У теці {dir} уже є інші файли. Виберіть порожню теку або теку, де вже встановлено Nitor.",
-            dir = app_dir.display()
-        ));
+        return Err(Error::new(|| {
+            t!(
+                "У теці {dir} уже є інші файли. Виберіть порожню теку або теку, де вже встановлено Nitor.",
+                dir = app_dir.display()
+            )
+        }));
     }
     let app = install::payload()?;
-    let setup = std::fs::read(std::env::current_exe().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    step(job, t!("Закриття Nitor"), 0.1);
+    let setup = std::fs::read(std::env::current_exe()?)?;
+    step(job, "Closing Nitor", t!("Закриття Nitor"), 0.1);
     if !sys::close_app(20) {
-        return Err(t!("Не вдалося закрити Nitor. Закрийте програму й спробуйте ще раз.").into());
+        return Err(Error::new(|| t!("Не вдалося закрити Nitor. Закрийте програму й спробуйте ще раз.").into()));
     }
-    step(job, t!("Копіювання файлів"), 0.5);
+    step(job, "Copying files", t!("Копіювання файлів"), 0.5);
     // інша тека, ніж минулого разу: старі файли програми прибираємо, дані лишаються
     if let Some(old) = sys::installed_dir().filter(|o| o != app_dir && o.join(APP_EXE).exists()) {
         install::remove_program(&old, None);
@@ -135,76 +138,78 @@ fn run_install(job: &Shared, sc: Shortcuts, app_dir: &Path, lang: Option<Lang>) 
     install::install_files(app_dir, &app, &setup)?;
     if let Some(l) = lang {
         if let Err(e) = install::write_language(&sys::app_dir(), l.code()) {
-            note(job, t!("Мову не збережено: {e}", e = e));
+            note(job, format!("Language not saved: {e}"));
         }
     }
     let exe = app_dir.join(APP_EXE);
-    step(job, t!("Ярлики"), 0.75);
+    step(job, "Shortcuts", t!("Ярлики"), 0.75);
     for (want, link) in [(sc.desktop, sys::desktop_link()), (sc.start_menu, sys::start_menu_link())] {
         let Some(link) = link else { continue };
         if want {
             if let Err(e) = sys::write_shortcut(&link, &exe) {
-                note(job, t!("Ярлик {link}: {e}", link = link.display(), e = e));
+                note(job, format!("Shortcut {}: {e}", link.display()));
             }
         } else if link.exists() {
             let _ = std::fs::remove_file(&link);
         }
     }
-    step(job, t!("Реєстрація в «Параметри → Програми»"), 0.9);
+    step(job, "Registering in Settings > Apps", t!("Реєстрація в «Параметри → Програми»"), 0.9);
     sys::register(app_dir, &sys::RegInfo { version: VERSION, size_kb: install::installed_size_kb(&app) })?;
     sys::notify_shell();
-    step(job, " ", 1.0);
+    step(job, " ", " ", 1.0);
     Ok(t!("Nitor встановлено").into())
 }
 
 /// Оновлення з програми: тихо, без вікна; світло не гасне (програма вже завершилась без блекауту).
-fn run_update(job: &Shared, pid: Option<u32>) -> Result<(), String> {
+fn run_update(job: &Shared, pid: Option<u32>) -> nitor_core::Result<()> {
     let app_dir = sys::install_dir();
-    note(job, t!("Nitor {v} — оновлення в {dir}", v = VERSION, dir = app_dir.display()));
+    note(job, format!("Nitor {VERSION}: updating in {}", app_dir.display()));
     if let Some(pid) = pid {
         sys::wait_pid(pid, 60);
     }
     if !sys::close_app(20) {
-        return Err(t!("Nitor не закрився").into());
+        return Err(Error::new(|| t!("Nitor не закрився").into()));
     }
     let app = install::payload()?;
     let setup = std::fs::read(std::env::current_exe().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     install::install_files(&app_dir, &app, &setup)?;
     sys::register(&app_dir, &sys::RegInfo { version: VERSION, size_kb: install::installed_size_kb(&app) })?;
     sys::launch(&app_dir.join(APP_EXE))?;
-    note(job, t!("Оновлено, Nitor запущено"));
+    note(job, "Updated, Nitor launched");
     Ok(())
 }
 
 // ------------------------------------------------------------------- видалення --
-fn run_uninstall(job: &Shared, app_dir: &Path, removal: &Removal) -> Result<String, String> {
+fn run_uninstall(job: &Shared, app_dir: &Path, removal: &Removal) -> nitor_core::Result<String> {
     let data_dir = sys::app_dir();
-    note(job, t!("Nitor {v} — видалення з {dir}", v = VERSION, dir = app_dir.display()));
-    step(job, t!("Закриття Nitor"), 0.1);
+    note(job, format!("Nitor {VERSION}: uninstalling from {}", app_dir.display()));
+    step(job, "Closing Nitor", t!("Закриття Nitor"), 0.1);
     if !sys::close_app(20) {
-        return Err(t!("Не вдалося закрити Nitor. Закрийте програму й спробуйте ще раз.").into());
+        return Err(Error::new(|| t!("Не вдалося закрити Nitor. Закрийте програму й спробуйте ще раз.").into()));
     }
-    step(job, t!("Ярлики на робочому столі та в меню «Пуск»"), 0.3);
+    step(job, "Desktop and Start menu shortcuts", t!("Ярлики на робочому столі та в меню «Пуск»"), 0.3);
     for link in [sys::desktop_link(), sys::start_menu_link()].into_iter().flatten() {
         if link.exists() {
             match std::fs::remove_file(&link) {
-                Ok(()) => note(job, t!("Видалено {path}", path = link.display())),
-                Err(e) => note(job, t!("Не вдалося видалити {path}: {e}", path = link.display(), e = e)),
+                Ok(()) => note(job, format!("Deleted {}", link.display())),
+                Err(e) => note(job, format!("Could not delete {}: {e}", link.display())),
             }
         }
     }
-    step(job, "config.json", 0.5);
+    step(job, "config.json", "config.json", 0.5);
     let me = std::env::current_exe().ok();
     let r = install::uninstall_files(app_dir, &data_dir, removal, me.as_deref())?;
-    step(job, t!("Реєстрація"), 0.9);
+    step(job, "Registration", t!("Реєстрація"), 0.9);
     sys::unregister();
     sys::notify_shell();
-    step(job, " ", 1.0);
+    step(job, " ", " ", 1.0);
     if !r.failed.is_empty() {
         for p in &r.failed {
-            note(job, t!("Не вдалося видалити {path}", path = p.display()));
+            note(job, format!("Could not delete {}", p.display()));
         }
-        return Err(t!("Деякі файли не вдалося видалити. Видаліть теку вручну: {dir}", dir = app_dir.display()));
+        return Err(Error::new(|| {
+            t!("Деякі файли не вдалося видалити. Видаліть теку вручну: {dir}", dir = app_dir.display())
+        }));
     }
     Ok(if !r.data_kept {
         String::new()
@@ -279,7 +284,7 @@ fn main() {
             let code = match run_uninstall(&job, &app_dir, &removal) {
                 Ok(_) => 0,
                 Err(e) => {
-                    note(&job, e);
+                    note(&job, e.log);
                     1
                 }
             };
@@ -297,12 +302,12 @@ fn main() {
         let code = match run_update(&job, args.wait_pid) {
             Ok(()) => 0,
             Err(e) => {
-                note(&job, t!("Оновлення не вдалося: {e}", e = e));
+                note(&job, format!("Update failed: {}", e.log));
                 // програма вже закрилася заради оновлення — запускаємо ту версію, що є
                 let exe = sys::install_dir().join(APP_EXE);
                 if exe.exists() {
                     if let Err(e) = sys::launch(&exe) {
-                        note(&job, t!("Не вдалося запустити Nitor: {e}", e = e));
+                        note(&job, format!("Could not launch Nitor: {e}"));
                     }
                 }
                 1
@@ -317,7 +322,7 @@ fn main() {
         let code = match run_install(&job, sc, &dir, None) {
             Ok(_) => 0,
             Err(e) => {
-                note(&job, e);
+                note(&job, e.log);
                 1
             }
         };
@@ -415,14 +420,14 @@ fn gui(mode: Mode) -> i32 {
         }),
     );
     if let Err(e) = r {
-        let _ = std::fs::write(log_path(), t!("Не вдалося створити вікно: {e}\n", e = e));
+        let _ = std::fs::write(log_path(), format!("Could not create the window: {e}\n"));
         return 3;
     }
     *code.lock().unwrap()
 }
 
 /// Робота, що виконується у фоновому потоці вікна.
-type Task = Box<dyn FnOnce(&Shared) -> Result<String, String> + Send>;
+type Task = Box<dyn FnOnce(&Shared) -> nitor_core::Result<String> + Send>;
 
 impl Gui {
     fn start(&mut self, ctx: &egui::Context) {
@@ -447,8 +452,9 @@ impl Gui {
         std::thread::spawn(move || {
             let r = task(&job);
             if let Err(e) = &r {
-                note(&job, e.clone());
+                note(&job, e.log.clone());
             }
+            let r = r.map_err(|e| e.text);
             *code.lock().unwrap() = if r.is_ok() { 0 } else { 1 };
             job.lock().unwrap().done = Some(r);
             ctx.request_repaint();
@@ -695,7 +701,7 @@ impl Gui {
         }
         if frame == 2 && std::env::var_os("NITOR_SCREENSHOT_LOG").is_some() {
             let mut j = self.job.lock().unwrap();
-            j.log = (1..=12).map(|i| format!("{} {i}", t!("Копіювання файлів"))).collect();
+            j.log = (1..=12).map(|i| format!("Copying files {i}")).collect();
             j.pct = 1.0;
             j.done = Some(Ok(t!("Nitor встановлено").into()));
             self.phase = Phase::Done;

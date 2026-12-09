@@ -104,7 +104,7 @@ impl Engine {
             Ok(t) => t,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return e, // перший запуск
             Err(err) => {
-                log::error!("Не вдалося прочитати {}: {err}", path.display());
+                log::error!("Could not read {}: {err}", path.display());
                 String::new()
             }
         };
@@ -116,7 +116,7 @@ impl Engine {
                 if let Err(re) = std::fs::rename(&path, &broken) {
                     // файл не прочитався й не перейменувався (наприклад, його тримає інша програма):
                     // не зберігаємо нічого, інакше порожні налаштування затруть справжні
-                    log::error!("Не вдалося прочитати чи відкласти файл налаштувань ({err}; {re})");
+                    log::error!("Could not read or set aside the settings file ({}; {re})", err.log);
                     e.config_path = None;
                     e.load_warning = Some(t!(
                         "Не вдалося відкрити файл налаштувань {path}. Програма працює з чистими налаштуваннями, \
@@ -125,7 +125,7 @@ impl Engine {
                     ));
                     return e;
                 }
-                log::error!("Файл налаштувань пошкоджено ({err}), його збережено як {name}");
+                log::error!("Settings file is damaged ({}), saved as {name}", err.log);
                 e.load_warning = Some(t!(
                     "Файл налаштувань був пошкоджений, тож програма почала з чистих налаштувань. \
                      Старий файл збережено як {name} у теці програми.",

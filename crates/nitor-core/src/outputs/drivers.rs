@@ -420,10 +420,10 @@ mod tests {
     fn artnet_rejects_universe_out_of_range() {
         for universe in [32768, 40000] {
             let mut d = ArtNet { host: "127.0.0.1".into(), universe, port: 6454, sock: None, seq: 0 };
-            assert!(d.open().unwrap_err().0.contains("0..32767"));
+            assert!(d.open().unwrap_err().text.contains("0..32767"));
         }
         let mut d = Sacn { host: String::new(), universe: 0, sock: None, seq: 0, cid: [0; 16] };
-        assert!(d.open().unwrap_err().0.contains("1..63999"));
+        assert!(d.open().unwrap_err().text.contains("1..63999"));
     }
 
     #[test]
@@ -446,7 +446,7 @@ mod tests {
     fn udmx_without_device_reports_clear_error() {
         let mut d = Udmx { index: 0, dev: None, name: String::new() };
         let e = d.open().unwrap_err();
-        assert!(e.0.contains("uDMX") || e.0.contains("libusb"), "{e}");
+        assert!(e.text.contains("uDMX") || e.text.contains("libusb"), "{e}");
     }
 
     #[test]

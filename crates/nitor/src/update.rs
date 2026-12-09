@@ -262,12 +262,12 @@ impl Updater {
                     s.blocked = blocked;
                 }
                 Err(CheckError::Offline(e)) => {
-                    log::info!("Немає підключення до інтернету — перевірку оновлень відкладено ({e})");
+                    log::info!("No internet connection, update check postponed ({e})");
                     s.offline = true;
                     s.error = t!("Немає підключення до інтернету").into();
                 }
                 Err(CheckError::Other(e)) => {
-                    log::warn!("Не вдалося перевірити оновлення: {e}");
+                    log::warn!("Update check failed: {e}");
                     s.error = t!("Не вдалося перевірити оновлення: {e}", e = e);
                 }
             }
@@ -294,7 +294,7 @@ impl Updater {
                 s.progress = t!("Перезапуск…").into();
             }),
             Err(e) => {
-                log::error!("Оновлення не вдалося: {e}");
+                log::error!("Update failed: {}", e.log);
                 me.set(|s| {
                     s.status = Status::Idle;
                     s.error = t!("Оновлення не вдалося: {e}", e = e);
@@ -303,9 +303,9 @@ impl Updater {
         });
     }
 
-    fn install(&self, url: &str) -> Result<(), String> {
+    fn install(&self, url: &str) -> nitor_core::Result<()> {
         if let Some(reason) = can_self_update() {
-            return Err(reason);
+            return Err(reason.into());
         }
         self.set(|s| s.progress = t!("Завантаження…").into());
         // підпис лежить у релізі поруч: …/download/vX/Nitor-Setup.exe.sig
@@ -313,7 +313,7 @@ impl Updater {
         agent(Duration::from_secs(30))
             .get(&format!("{url}.sig"))
             .call()
-            .map_err(|e| t!("не вдалося завантажити підпис оновлення: {e}", e = e))?
+            .map_err(|e| nitor_core::Error::new(|| t!("не вдалося завантажити підпис оновлення: {e}", e = e)))?
             .into_reader()
             .take(1024)
             .read_to_end(&mut sig)
@@ -340,7 +340,7 @@ impl Updater {
         }
         drop(file);
         if total > 0 && done != total {
-            return Err(t!("файл оновлення завантажено не повністю").into());
+            return Err(nitor_core::Error::new(|| t!("файл оновлення завантажено не повністю").into()));
         }
         if let Err(e) = verify(SIGN_KEY_HEX, &hash.finalize().into(), &sig) {
             let _ = std::fs::remove_file(&path);
@@ -351,24 +351,30 @@ impl Updater {
         std::process::Command::new(&path)
             .args(["/update", "--wait-pid", &std::process::id().to_string()])
             .spawn()
-            .map_err(|e| t!("не вдалося запустити інсталятор: {e}", e = e))?;
+            .map_err(|e| nitor_core::Error::new(|| t!("не вдалося запустити інсталятор: {e}", e = e)))?;
         Ok(())
     }
 }
 
 /// Чи підписано файл (його SHA-256) секретним ключем до відкритого `key_hex`.
-fn verify(key_hex: &str, digest: &[u8; 32], sig: &[u8]) -> Result<(), String> {
+fn verify(key_hex: &str, digest: &[u8; 32], sig: &[u8]) -> nitor_core::Result<()> {
+    use nitor_core::Error;
     let key_hex = key_hex.trim();
     let key: Option<[u8; 32]> = (key_hex.len() == 64)
         .then(|| (0..32).map(|i| u8::from_str_radix(key_hex.get(2 * i..2 * i + 2)?, 16).ok()).collect())
         .flatten()
         .and_then(|v: Vec<u8>| v.try_into().ok());
-    let key =
-        key.ok_or(t!("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів"))?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| t!("неправильний ключ перевірки оновлень"))?;
-    let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| t!("пошкоджений підпис оновлення"))?;
+    let key = key.ok_or_else(|| {
+        Error::new(|| {
+            t!("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів").into()
+        })
+    })?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&key)
+        .map_err(|_| Error::new(|| t!("неправильний ключ перевірки оновлень").into()))?;
+    let sig = ed25519_dalek::Signature::from_slice(sig)
+        .map_err(|_| Error::new(|| t!("пошкоджений підпис оновлення").into()))?;
     key.verify_strict(digest, &sig)
-        .map_err(|_| t!("підпис оновлення не збігається — файл не від Nitor, його не запущено").into())
+        .map_err(|_| Error::new(|| t!("підпис оновлення не збігається — файл не від Nitor, його не запущено").into()))
 }
 
 /// Що показувати вікну запуску.
