@@ -49,7 +49,9 @@ pub fn lift_rect(rect: Rect, hover: f32, press: f32, lift: f32) -> Rect {
     if reduced_motion() {
         return rect;
     }
-    let dy = -lift * hover * (1.0 - press) + press;
+    // зсув — цілими пікселями: текст egui завжди стає на цілий піксель, і з дробовим зсувом він би
+    // підскакував раніше за саму кнопку
+    let dy = (-lift * hover * (1.0 - press) + press).round();
     let s = 1.0 - 0.015 * press;
     Rect::from_center_size(rect.center() + egui::vec2(0.0, dy), rect.size() * s)
 }
