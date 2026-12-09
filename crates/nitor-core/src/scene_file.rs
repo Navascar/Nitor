@@ -4,6 +4,7 @@
 //! прилади зіставляються з тутешніми: за id, далі за адресою й каналами, далі за назвою й
 //! каналами. Прилад, якого тут немає, додається на ту саму адресу, якщо вона вільна.
 
+use crate::t;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ pub fn file_name(scene: &str) -> String {
 
 /// Сцена як самодостатній файл.
 pub fn export(engine: &Engine, name: &str) -> Result<Value> {
-    let scene = engine.show.scenes.get(name).ok_or_else(|| err!("сцену не знайдено"))?;
+    let scene = engine.show.scenes.get(name).ok_or_else(|| err!("{}", t!("сцену не знайдено")))?;
     let fixtures: Vec<Value> = scene
         .fixtures
         .iter()
@@ -122,13 +123,13 @@ fn id_str(v: &Value) -> String {
 /// Відкриває сцену з файлу (`data` — вміст `.nitor`). Повідомлення — у `engine.pop_notice()`.
 pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file: Option<String>) -> Result<()> {
     if data.get("format").and_then(Value::as_str) != Some(SCENE_FORMAT) {
-        bail!("це не файл сцени Nitor");
+        bail!("{}", t!("це не файл сцени Nitor"));
     }
     if data.get("version").and_then(Value::as_u64).unwrap_or(0) > SCENE_VERSION {
-        bail!("файл сцени створено новішою версією Nitor, оновіть програму");
+        bail!("{}", t!("файл сцени створено новішою версією Nitor, оновіть програму"));
     }
     let Some(list) = data.get("fixtures").and_then(Value::as_array) else {
-        bail!("файл сцени пошкоджено");
+        bail!("{}", t!("файл сцени пошкоджено"));
     };
     struct Item<'a> {
         id: String,
@@ -212,7 +213,7 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
         let pname = it.raw.get("profile").and_then(Value::as_str).unwrap_or("");
         let (profile, model) = import_profile(engine, pname, ch, model)?;
         let fname: String =
-            it.raw.get("name").and_then(Value::as_str).unwrap_or("Прожектор").chars().take(80).collect();
+            it.raw.get("name").and_then(Value::as_str).unwrap_or(t!("Прожектор")).chars().take(80).collect();
         let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
         engine.show.fixtures.push(Fixture::new(id.clone(), fname, address as u16, profile, model));
         used.insert(id.clone());
@@ -220,7 +221,7 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
         added += 1;
     }
     if mapping.is_empty() {
-        bail!("жоден прилад зі сцени не вдалося зіставити: адреси зайняті іншими приладами");
+        bail!("{}", t!("жоден прилад зі сцени не вдалося зіставити: адреси зайняті іншими приладами"));
     }
     let lookup = |from: &str| mapping.iter().find(|(f, _)| f == from).map(|(_, t)| t.clone());
 
@@ -237,21 +238,25 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
     }
     let given = name.map(str::to_string).or_else(|| data.get("name").and_then(Value::as_str).map(String::from));
     let base: String = given.unwrap_or_default().trim().chars().take(80).collect();
-    let base = if base.is_empty() { "Сцена".to_string() } else { base };
+    let base = if base.is_empty() { t!("Сцена").to_string() } else { base };
     let (mut scene_name, mut k) = (base.clone(), 2);
     while engine.show.scenes.contains_key(&scene_name) {
         scene_name = format!("{base} ({k})");
         k += 1;
     }
     engine.show.scenes.insert(scene_name.clone(), Scene { fixtures: states, effect, file });
-    let mut parts = vec![format!("зіставлено приладів: {}", mapping.len() - added)];
+    let mut parts = vec![t!("зіставлено приладів: {n}", n = mapping.len() - added)];
     if added > 0 {
-        parts.push(format!("додано: {added}"));
+        parts.push(t!("додано: {n}", n = added));
     }
     if skipped > 0 {
-        parts.push(format!("пропущено (адреса зайнята): {skipped}"));
+        parts.push(t!("пропущено (адреса зайнята): {n}", n = skipped));
     }
-    engine.set_notice(format!("Сцену «{scene_name}» відкрито з файлу ({})", parts.join(", ")));
+    engine.set_notice(t!(
+        "Сцену «{scene}» відкрито з файлу ({details})",
+        scene = scene_name,
+        details = parts.join(", ")
+    ));
     Ok(())
 }
 

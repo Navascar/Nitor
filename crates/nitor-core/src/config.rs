@@ -1,6 +1,7 @@
 //! Налаштування `config.json` (формат версії 2): вихід, майстер, профілі, прилади, сцени,
 //! статичні кольори, гарячі клавіші. Запис атомарний (через `config.tmp`).
 
+use crate::t;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -69,7 +70,7 @@ impl ConfigFile {
     pub fn parse(text: &str) -> Result<ConfigFile> {
         let cfg: ConfigFile = serde_json::from_str(text)?;
         if cfg.version != CONFIG_VERSION {
-            bail!("непідтримувана версія налаштувань {}", cfg.version);
+            bail!("{}", t!("непідтримувана версія налаштувань {version}", version = cfg.version));
         }
         Ok(cfg)
     }
@@ -117,17 +118,18 @@ impl Engine {
                     // не зберігаємо нічого, інакше порожні налаштування затруть справжні
                     log::error!("Не вдалося прочитати чи відкласти файл налаштувань ({err}; {re})");
                     e.config_path = None;
-                    e.load_warning = Some(format!(
-                        "Не вдалося відкрити файл налаштувань {}. Програма працює з чистими налаштуваннями, \
+                    e.load_warning = Some(t!(
+                        "Не вдалося відкрити файл налаштувань {path}. Програма працює з чистими налаштуваннями, \
                          і зміни не збережуться. Закрийте Nitor і відкрийте знову.",
-                        path.display()
+                        path = path.display()
                     ));
                     return e;
                 }
                 log::error!("Файл налаштувань пошкоджено ({err}), його збережено як {name}");
-                e.load_warning = Some(format!(
+                e.load_warning = Some(t!(
                     "Файл налаштувань був пошкоджений, тож програма почала з чистих налаштувань. \
-                     Старий файл збережено як {name} у теці програми."
+                     Старий файл збережено як {name} у теці програми.",
+                    name = name
                 ));
             }
         }

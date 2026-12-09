@@ -1,5 +1,6 @@
 //! Драйвери виходів.
 
+use crate::t;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
 
@@ -46,14 +47,14 @@ impl Driver for NullOutput {
         Ok(())
     }
     fn status(&self) -> String {
-        "Симуляція".into()
+        t!("Симуляція").into()
     }
 }
 
 // ------------------------------------------------------------- послідовні --
 fn open_serial(port: &str, baud: u32, stop_bits: serialport::StopBits) -> Result<Box<dyn serialport::SerialPort>> {
     if port.trim().is_empty() {
-        bail!("не вказано послідовний порт");
+        bail!("{}", t!("не вказано послідовний порт"));
     }
     serialport::new(port.trim(), baud)
         .data_bits(serialport::DataBits::Eight)
@@ -68,11 +69,11 @@ fn open_serial(port: &str, baud: u32, stop_bits: serialport::StopBits) -> Result
 fn serial_text(e: &serialport::Error) -> String {
     use serialport::ErrorKind as K;
     match e.kind() {
-        K::NoDevice => "порт не знайдено або його зайняла інша програма".into(),
-        K::InvalidInput => "неправильні параметри порту".into(),
-        K::Io(std::io::ErrorKind::PermissionDenied) => "порт зайнятий іншою програмою".into(),
+        K::NoDevice => t!("порт не знайдено або його зайняла інша програма").into(),
+        K::InvalidInput => t!("неправильні параметри порту").into(),
+        K::Io(std::io::ErrorKind::PermissionDenied) => t!("порт зайнятий іншою програмою").into(),
         K::Io(kind) => crate::error::io_text(&std::io::Error::from(kind)),
-        K::Unknown => format!("невідома помилка порту ({})", e.description),
+        K::Unknown => t!("невідома помилка порту ({desc})", desc = e.description),
     }
 }
 
@@ -80,20 +81,20 @@ fn serial_text(e: &serialport::Error) -> String {
 fn usb_text(e: rusb::Error) -> &'static str {
     use rusb::Error as E;
     match e {
-        E::Access => "немає доступу до пристрою (потрібен драйвер WinUSB)",
-        E::NoDevice => "пристрій від'єднано",
-        E::NotFound => "пристрій не знайдено",
-        E::Busy => "пристрій зайнятий іншою програмою",
-        E::Timeout => "пристрій не відповідає",
-        E::Pipe => "пристрій відхилив запит (можливо, встановлено не той драйвер)",
-        E::Io => "помилка обміну даними з пристроєм",
-        E::NotSupported => "драйвер пристрою не підтримує цю операцію (потрібен WinUSB)",
-        E::Overflow => "пристрій надіслав забагато даних",
-        E::InvalidParam => "неправильний параметр запиту",
-        E::Interrupted => "операцію перервано",
-        E::NoMem => "недостатньо пам'яті",
-        E::BadDescriptor => "пристрій повідомив пошкоджений опис",
-        E::Other => "невідома помилка USB",
+        E::Access => t!("немає доступу до пристрою (потрібен драйвер WinUSB)"),
+        E::NoDevice => t!("пристрій від'єднано"),
+        E::NotFound => t!("пристрій не знайдено"),
+        E::Busy => t!("пристрій зайнятий іншою програмою"),
+        E::Timeout => t!("пристрій не відповідає"),
+        E::Pipe => t!("пристрій відхилив запит (можливо, встановлено не той драйвер)"),
+        E::Io => t!("помилка обміну даними з пристроєм"),
+        E::NotSupported => t!("драйвер пристрою не підтримує цю операцію (потрібен WinUSB)"),
+        E::Overflow => t!("пристрій надіслав забагато даних"),
+        E::InvalidParam => t!("неправильний параметр запиту"),
+        E::Interrupted => t!("операцію перервано"),
+        E::NoMem => t!("недостатньо пам'яті"),
+        E::BadDescriptor => t!("пристрій повідомив пошкоджений опис"),
+        E::Other => t!("невідома помилка USB"),
     }
 }
 
@@ -108,7 +109,7 @@ impl Driver for EnttecPro {
         Ok(())
     }
     fn send(&mut self, frame: &Frame) -> Result<()> {
-        let ser = self.ser.as_mut().ok_or_else(|| err!("порт закрито"))?;
+        let ser = self.ser.as_mut().ok_or_else(|| err!("{}", t!("порт закрито")))?;
         ser.write_all(&enttec_pro_packet(frame))?;
         Ok(())
     }
@@ -129,7 +130,7 @@ impl Driver for OpenDmx {
         Ok(())
     }
     fn send(&mut self, frame: &Frame) -> Result<()> {
-        let ser = self.ser.as_mut().ok_or_else(|| err!("порт закрито"))?;
+        let ser = self.ser.as_mut().ok_or_else(|| err!("{}", t!("порт закрито")))?;
         ser.set_break().map_err(|e| err!("{}", serial_text(&e)))?;
         std::thread::sleep(Duration::from_micros(176)); // break ≥ 88 мкс
         ser.clear_break().map_err(|e| err!("{}", serial_text(&e)))?;
@@ -172,7 +173,10 @@ pub fn list_serial_ports() -> Vec<SerialPortInfo> {
 
 // ------------------------------------------------------------------ мережа --
 fn resolve(host: &str, port: u16) -> Result<SocketAddr> {
-    (host, port).to_socket_addrs()?.find(SocketAddr::is_ipv4).ok_or_else(|| err!("не вдалося знайти вузол {host}"))
+    (host, port)
+        .to_socket_addrs()?
+        .find(SocketAddr::is_ipv4)
+        .ok_or_else(|| err!("{}", t!("не вдалося знайти вузол {host}", host = host)))
 }
 
 pub struct ArtNet {
@@ -187,7 +191,7 @@ impl Driver for ArtNet {
     fn open(&mut self) -> Result<()> {
         // Port-Address Art-Net — 15 біт; більше значення пішло б у чужий всесвіт
         if self.universe > 32767 {
-            bail!("всесвіт Art-Net має бути 0..32767");
+            bail!("{}", t!("всесвіт Art-Net має бути 0..32767"));
         }
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.set_broadcast(true)?;
@@ -197,7 +201,7 @@ impl Driver for ArtNet {
         Ok(())
     }
     fn send(&mut self, frame: &Frame) -> Result<()> {
-        let (sock, addr) = self.sock.as_ref().ok_or_else(|| err!("сокет закрито"))?;
+        let (sock, addr) = self.sock.as_ref().ok_or_else(|| err!("{}", t!("сокет закрито")))?;
         self.seq = self.seq % 255 + 1; // 0 вимикає перевірку послідовності, тому 1..255
         sock.send_to(&artnet_packet(frame, self.universe as u16, self.seq), addr)?;
         Ok(())
@@ -218,7 +222,7 @@ pub struct Sacn {
 impl Driver for Sacn {
     fn open(&mut self) -> Result<()> {
         if !(1..=63999).contains(&self.universe) {
-            bail!("всесвіт sACN має бути 1..63999");
+            bail!("{}", t!("всесвіт sACN має бути 1..63999"));
         }
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.set_multicast_ttl_v4(8)?;
@@ -231,7 +235,7 @@ impl Driver for Sacn {
         Ok(())
     }
     fn send(&mut self, frame: &Frame) -> Result<()> {
-        let (sock, addr) = self.sock.as_ref().ok_or_else(|| err!("сокет закрито"))?;
+        let (sock, addr) = self.sock.as_ref().ok_or_else(|| err!("{}", t!("сокет закрито")))?;
         self.seq = self.seq.wrapping_add(1);
         sock.send_to(&sacn_packet(frame, self.universe as u16, self.seq, &self.cid, "Nitor", 100), addr)?;
         Ok(())
@@ -250,7 +254,9 @@ pub const UDMX_PID: u16 = 0x05DC;
 const UDMX_SET_CHANNEL_RANGE: u8 = 2;
 /// vendor | device | host-to-device
 const UDMX_REQUEST_TYPE: u8 = 0x40;
-pub const USB_BACKEND: &str = "libusb-1.0 (вбудований)";
+pub fn usb_backend() -> &'static str {
+    t!("libusb-1.0 (вбудований)")
+}
 
 /// Знайдений uDMX.
 #[derive(Debug, Clone, PartialEq)]
@@ -268,14 +274,16 @@ fn usb() -> Result<rusb::Context> {
     use rusb::UsbContext as _;
     static CTX: std::sync::OnceLock<std::result::Result<rusb::Context, rusb::Error>> = std::sync::OnceLock::new();
     let ctx = CTX.get_or_init(rusb::Context::new).clone();
-    let ctx = ctx.map_err(|_| err!("не знайдено бібліотеку libusb"))?;
+    let ctx = ctx.map_err(|_| err!("{}", t!("не знайдено бібліотеку libusb")))?;
     let _ = ctx.devices(); // перевірка, що контекст працює
     Ok(ctx)
 }
 
 fn udmx_list() -> Result<Vec<(rusb::Device<rusb::Context>, UdmxDevice)>> {
     use rusb::UsbContext as _;
-    let devices = usb()?.devices().map_err(|e| err!("не вдалося отримати список USB-пристроїв: {}", usb_text(e)))?;
+    let devices = usb()?
+        .devices()
+        .map_err(|e| err!("{}", t!("не вдалося отримати список USB-пристроїв: {reason}", reason = usb_text(e))))?;
     let mut out = vec![];
     for dev in devices.iter() {
         let Ok(desc) = dev.device_descriptor() else { continue };
@@ -320,7 +328,7 @@ pub struct Udmx {
 
 impl Udmx {
     fn write(&self, frame: &Frame) -> Result<()> {
-        let dev = self.dev.as_ref().ok_or_else(|| err!("uDMX закрито"))?;
+        let dev = self.dev.as_ref().ok_or_else(|| err!("{}", t!("uDMX закрито")))?;
         let written = dev
             .write_control(
                 UDMX_REQUEST_TYPE,
@@ -332,7 +340,7 @@ impl Udmx {
             )
             .map_err(|e| err!("{}", usb_text(e)))?;
         if written != DMX_CHANNELS {
-            bail!("uDMX прийняв {written} з {DMX_CHANNELS} байт");
+            bail!("{}", t!("uDMX прийняв {written} з {total} байт", written = written, total = DMX_CHANNELS));
         }
         Ok(())
     }
@@ -342,15 +350,16 @@ impl Driver for Udmx {
     fn open(&mut self) -> Result<()> {
         let devices = udmx_list()?;
         if devices.is_empty() {
-            bail!("uDMX не знайдено");
+            bail!("{}", t!("uDMX не знайдено"));
         }
         let (dev, info) = &devices[self.index.min(devices.len() - 1)];
-        let handle = dev.open().map_err(|e| err!("не вдалося відкрити uDMX: {}", usb_text(e)))?;
+        let handle =
+            dev.open().map_err(|e| err!("{}", t!("не вдалося відкрити uDMX: {reason}", reason = usb_text(e))))?;
         let _ = handle.set_active_configuration(1); // на деяких драйверах вже налаштовано
         self.dev = Some(handle);
         // пробна відправка: якщо драйвер не той, помилка буде тут, а не в циклі
         self.write(&[0; DMX_CHANNELS])?;
-        self.name = format!("{} (USB {}:{}, {USB_BACKEND})", info.product, info.bus, info.address);
+        self.name = format!("{} (USB {}:{}, {})", info.product, info.bus, info.address, usb_backend());
         Ok(())
     }
     fn send(&mut self, frame: &Frame) -> Result<()> {
@@ -360,7 +369,7 @@ impl Driver for Udmx {
         self.dev = None;
     }
     fn status(&self) -> String {
-        format!("Працює: {}", self.name)
+        t!("Працює: {name}", name = self.name)
     }
 }
 
@@ -369,7 +378,7 @@ pub fn check_udmx() -> (Vec<String>, i32) {
     let mut out = vec![];
     let list = match udmx_list() {
         Ok(l) => {
-            out.push(format!("Бекенд libusb: {USB_BACKEND}"));
+            out.push(format!("Бекенд libusb: {}", usb_backend()));
             l
         }
         Err(e) => {

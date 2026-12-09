@@ -5,6 +5,7 @@
 //! Розмір вікна після появи не змінюємо (лише якщо вміст справді не вміщається): Windows на мить
 //! розтягує старий кадр на новий розмір, і це виглядає як збій.
 
+use nitor_core::t;
 use std::time::{Duration, Instant};
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Vec2, vec2};
@@ -143,26 +144,25 @@ impl App {
                     .inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S4 as i8, bottom: S5 as i8 })
                     .show(ui, |ui| {
                         let (heading, status) = match phase {
-                            SplashPhase::Checking => ("Запуск Nitor".to_string(), "Перевірка оновлень…".to_string()),
+                            SplashPhase::Checking => (t!("Запуск Nitor").to_string(), t!("Перевірка оновлень…").to_string()),
                             SplashPhase::Update => (
-                                format!("Доступна версія {}", u.latest),
-                                format!(
-                                    "Встановлена версія {}. Щоб працювати далі, оновіть програму: це займе хвилину, \
-                                 сцени й налаштування збережуться.",
-                                    u.current
+                                t!("Доступна версія {v}", v = u.latest),
+                                t!(
+                                    "Встановлена версія {v}. Щоб працювати далі, оновіть програму: це займе хвилину, сцени й налаштування збережуться.",
+                                    v = u.current
                                 ),
                             ),
                             SplashPhase::Installing => (
-                                "Оновлення Nitor".to_string(),
+                                t!("Оновлення Nitor").to_string(),
                                 if u.progress.is_empty() {
-                                    "Підготовка…".into()
+                                    t!("Підготовка…").into()
                                 } else {
                                     u.progress.clone()
                                 },
                             ),
                             SplashPhase::Failed => (
-                                "Не вдалося оновити".to_string(),
-                                "Перевірте підключення до інтернету й спробуйте ще раз.".to_string(),
+                                t!("Не вдалося оновити").to_string(),
+                                t!("Перевірте підключення до інтернету й спробуйте ще раз.").to_string(),
                             ),
                             SplashPhase::Open => (String::new(), String::new()),
                         };
@@ -218,13 +218,13 @@ impl App {
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 let label = if phase == SplashPhase::Failed {
-                                    "Спробувати ще раз"
+                                    t!("Спробувати ще раз")
                                 } else {
-                                    "Оновити"
+                                    t!("Оновити")
                                 };
                                 let key = (phase == SplashPhase::Update).then(|| "Enter".to_string());
                                 update = btn(label).kind(Kind::Primary).key(key).show(ui).clicked();
-                                close = btn("Закрити").show(ui).clicked();
+                                close = btn(t!("Закрити")).show(ui).clicked();
                             },
                         );
                     });

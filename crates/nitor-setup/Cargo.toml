@@ -18,12 +18,15 @@ flate2.workspace = true
 egui = "0.32.3"
 eframe = { version = "0.32.3", default-features = false, features = ["wgpu", "glow", "default_fonts", "accesskit", "x11", "wayland"] }
 egui_extras = { version = "0.32.3", features = ["svg", "image"] }
+rfd = "0.17.2"
+serde_json.workspace = true
 image = { version = "0.25.9", default-features = false, features = ["png", "ico"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

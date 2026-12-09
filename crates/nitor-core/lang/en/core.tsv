@@ -1,0 +1,176 @@
+# nitor-core: тексти рушія, помилок і виходів
+некоректний колір {s}	invalid color {s}
+непідтримувана версія налаштувань {version}	unsupported settings version {version}
+Не вдалося відкрити файл налаштувань {path}. Програма працює з чистими налаштуваннями, і зміни не збережуться. Закрийте Nitor і відкрийте знову.	Could not open the settings file {path}. The app is running with clean settings and changes will not be saved. Close Nitor and open it again.
+Файл налаштувань був пошкоджений, тож програма почала з чистих налаштувань. Старий файл збережено як {name} у теці програми.	The settings file was damaged, so the app started with clean settings. The old file was saved as {name} in the app folder.
+Без ефекту	No effect
+Веселка	Rainbow
+Плавна зміна кольорів	Color fade
+Біжучий вогонь	Chase
+Пульсація	Pulse
+Стробоскоп	Strobe
+Випадкові кольори	Random colors
+Вогонь	Fire
+Статичний колір	Static color
+зміну кольору	color change
+статичний колір	static color
+очищення	clearing
+пресет	preset
+зміну майстра	master change
+збереження кольору	saving color
+видалення кольору	deleting color
+зміну ефекту	effect change
+додавання приладу	adding fixture
+зміну приладу	fixture change
+видалення приладів	deleting fixtures
+переміщення приладу	moving fixture
+переміщення на плані	moving on the plan
+зміну копій на плані	copies change on the plan
+збереження сцени	saving scene
+виклик сцени	recalling scene
+видалення сцени	deleting scene
+відкриття сцени з файлу	opening scene from file
+збереження профілю	saving channel profile
+видалення профілю	deleting channel profile
+зміну груп	group change
+дію	action
+прилад {id} не знайдено	fixture {id} not found
+у палітрі вже {max} кольорів	the palette already has {max} colors
+невідомий профіль «{name}»	unknown channel profile “{name}”
+сцену «{name}» не знайдено	scene “{name}” not found
+Прожектор	Fixture
+пресет має бути 1..{count}	preset must be 1..{count}
+невідомі ролі каналів: {roles}	unknown channel roles: {roles}
+адреса має бути в межах 1..{max} для профілю з {n} каналів	address must be within 1..{max} for a profile with {n} channels
+Нота	Note
+{kind} {n} (канал {ch})	{kind} {n} (channel {ch})
+Сцена	Scene
+зіставлено приладів: {n}	fixtures matched: {n}
+додано: {n}	added: {n}
+пропущено (адреса зайнята): {n}	skipped (address in use): {n}
+Сцену «{scene}» відкрито з файлу ({details})	Scene “{scene}” opened from file ({details})
+Сцени	Scenes
+Прилади	Fixtures
+Власні профілі	Custom channel profiles
+Статичні кольори	Static colors
+Налаштування	Settings
+Симулятор	Simulator
+Симуляція	Simulation
+порт не знайдено або його зайняла інша програма	port not found or in use by another app
+неправильні параметри порту	invalid port parameters
+порт зайнятий іншою програмою	port is in use by another app
+невідома помилка порту ({desc})	unknown port error ({desc})
+немає доступу до пристрою (потрібен драйвер WinUSB)	no access to the device (the WinUSB driver is required)
+пристрій від'єднано	device disconnected
+пристрій не знайдено	device not found
+пристрій зайнятий іншою програмою	device is in use by another app
+пристрій не відповідає	device is not responding
+пристрій відхилив запит (можливо, встановлено не той драйвер)	the device rejected the request (the wrong driver may be installed)
+помилка обміну даними з пристроєм	device communication error
+драйвер пристрою не підтримує цю операцію (потрібен WinUSB)	the device driver does not support this operation (WinUSB is required)
+пристрій надіслав забагато даних	the device sent too much data
+неправильний параметр запиту	invalid request parameter
+операцію перервано	operation interrupted
+недостатньо пам'яті	not enough memory
+пристрій повідомив пошкоджений опис	the device reported a corrupted descriptor
+невідома помилка USB	unknown USB error
+не вдалося знайти вузол {host}	could not find host {host}
+не вдалося отримати список USB-пристроїв: {reason}	could not get the list of USB devices: {reason}
+не вдалося відкрити uDMX: {reason}	could not open uDMX: {reason}
+uDMX прийняв {written} з {total} байт	uDMX accepted {written} of {total} bytes
+Працює: {name}	Running: {name}
+libusb-1.0 (вбудований)	libusb-1.0 (built in)
+не знайдено	not found
+немає доступу	access denied
+вже існує	already exists
+адресу вже зайнято іншою програмою	the address is already in use by another app
+адреса недоступна на цьому комп'ютері	the address is not available on this computer
+з'єднання відхилено	connection refused
+з'єднання розірвано	connection lost
+немає з'єднання	not connected
+мережа недоступна	network unreachable
+вузол мережі недоступний	host unreachable
+неправильні параметри	invalid parameters
+пошкоджені дані	corrupted data
+файл обрізаний	file is truncated
+на диску немає місця	no space left on the disk
+диск лише для читання	the disk is read-only
+Нещодавно використані	Recently used
+Усі моделі	All models
+LED-бари	LED bars
+Прожектори PAR і заливка	PAR fixtures and wash
+Голови	Moving heads
+Стробоскопи і блайндери	Strobes and blinders
+Матриці й панелі	Matrices and panels
+Ефекти	Effects
+Інше	Other
+налаштування — не об'єкт JSON	settings are not a JSON object
+сцену не знайдено	scene not found
+це не файл сцени Nitor	this is not a Nitor scene file
+файл сцени створено новішою версією Nitor, оновіть програму	the scene file was created by a newer version of Nitor, update the app
+файл сцени пошкоджено	the scene file is damaged
+жоден прилад зі сцени не вдалося зіставити: адреси зайняті іншими приладами	none of the fixtures in the scene could be matched: the addresses are taken by other fixtures
+неправильні гарячі клавіші	invalid keyboard shortcuts
+Немає дій для скасування	Nothing to undo
+Немає дій для повторення	Nothing to redo
+такий колір уже є в палітрі	this color is already in the palette
+стандартний колір не можна видалити	a standard color cannot be deleted
+адреса має бути 1..512	address must be 1..512
+профіль використовується приладами	the channel profile is used by fixtures
+вбудований профіль не можна видалити	a built-in channel profile cannot be deleted
+вкажіть назву сцени	enter a scene name
+неправильний PIN	wrong PIN
+PIN — від 4 до 8 цифр	PIN must be 4 to 8 digits
+назва групи не може бути порожньою	group name cannot be empty
+забагато груп (максимум 32)	too many groups (maximum 32)
+цього кольору вже немає — список кольорів змінився	this color no longer exists — the color list has changed
+Пресети доступні лише приладам з каналом програми	Presets are available only for fixtures with a program channel
+вкажіть назву профілю	enter a channel profile name
+вбудований профіль не можна змінити	a built-in channel profile cannot be changed
+неправильна прив'язка MIDI	invalid MIDI binding
+забагато прив'язок MIDI (максимум 256)	too many MIDI bindings (maximum 256)
+забагато подій розкладу (максимум 64)	too many schedule events (maximum 64)
+неправильна подія розкладу	invalid schedule event
+неправильні координати	invalid coordinates
+профіль має містити 1..512 каналів	a channel profile must have 1..512 channels
+не вказано послідовний порт	serial port not specified
+порт закрито	port closed
+всесвіт Art-Net має бути 0..32767	Art-Net universe must be 0..32767
+сокет закрито	socket closed
+всесвіт sACN має бути 1..63999	sACN universe must be 1..63999
+не знайдено бібліотеку libusb	libusb library not found
+uDMX закрито	uDMX closed
+uDMX не знайдено	uDMX not found
+Ефект {n}	Effect {n}
+Червоний	Red
+Зелений	Green
+Синій	Blue
+Жовтий	Yellow
+Фіолетовий	Violet
+Блакитний	Light blue
+Білий	White
+Червоний градієнт	Red gradient
+Зелений градієнт	Green gradient
+Синій градієнт	Blue gradient
+Фіолетовий градієнт	Violet gradient
+Жовтий градієнт	Yellow gradient
+Круговий градієнт	Circular gradient
+Від звуку	Sound-reactive
+# стандартні кольори палітри (engine::color_label)
+Індиго	Indigo
+Аквамарин	Aquamarine
+Бурштиновий	Amber
+Бірюзовий	Turquoise
+Лавандовий	Lavender
+Лимонний	Lemon
+Малиновий	Crimson
+Небесний	Sky blue
+Ніжно-рожевий	Light pink
+Персиковий	Peach
+Помаранчевий	Orange
+Пурпуровий	Magenta
+Рожевий	Pink
+Салатовий	Lime
+Смарагдовий	Emerald
+Теплий білий	Warm white
+Холодний білий	Cool white

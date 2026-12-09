@@ -2,6 +2,7 @@
 //!
 //! База зашита в програму (`assets/library.json.gz`) і працює без інтернету.
 
+use crate::t;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::OnceLock;
@@ -24,17 +25,19 @@ const MAKER_ALIASES: [(&str, &str); 6] = [
 ];
 
 /// Розділи бібліотеки з підписами (порожній ключ — «Усі моделі»).
-pub const SECTIONS: [(&str, &str); 9] = [
-    ("recent", "Нещодавно використані"),
-    ("", "Усі моделі"),
-    ("bar", "LED-бари"),
-    ("par", "Прожектори PAR і заливка"),
-    ("head", "Голови"),
-    ("strobe", "Стробоскопи і блайндери"),
-    ("matrix", "Матриці й панелі"),
-    ("effect", "Ефекти"),
-    ("other", "Інше"),
-];
+pub fn sections() -> [(&'static str, &'static str); 9] {
+    [
+        ("recent", t!("Нещодавно використані")),
+        ("", t!("Усі моделі")),
+        ("bar", t!("LED-бари")),
+        ("par", t!("Прожектори PAR і заливка")),
+        ("head", t!("Голови")),
+        ("strobe", t!("Стробоскопи і блайндери")),
+        ("matrix", t!("Матриці й панелі")),
+        ("effect", t!("Ефекти")),
+        ("other", t!("Інше")),
+    ]
+}
 
 /// Режим DMX моделі: назва режиму, ролі каналів і (необов'язково) готова назва профілю.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

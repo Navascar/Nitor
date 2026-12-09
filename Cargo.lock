@@ -2345,6 +2345,8 @@ dependencies = [
  "log",
  "nitor-core",
  "nitor-ui",
+ "rfd",
+ "serde_json",
  "tempfile",
  "windows 0.58.0",
  "winreg",
@@ -2359,6 +2361,7 @@ dependencies = [
  "eframe",
  "egui",
  "log",
+ "nitor-core",
  "wgpu",
 ]
 

@@ -1,6 +1,7 @@
 //! Розклад: сцена, «Очистити» чи Blackout у задану хвилину, на сході чи заході сонця ± хвилини,
 //! у вибрані дні тижня. Час — місцевий; програма передає його разом зі зсувом від UTC.
 
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, bail};
@@ -147,13 +148,13 @@ pub fn due(events: &[Event], place: Option<&Place>, local_min: i64, offset_min: 
 /// Розклад із налаштувань: до 64 подій у допустимих межах.
 pub fn check(events: Vec<Event>) -> Result<Vec<Event>> {
     if events.len() > 64 {
-        bail!("забагато подій розкладу (максимум 64)");
+        bail!("{}", t!("забагато подій розкладу (максимум 64)"));
     }
     for e in &events {
         let range = if e.at == At::Time { 0..=1439 } else { -720..=720 };
         let action_ok = matches!(e.action.as_str(), "clear" | "blackout") || e.action.starts_with("scene:");
         if !range.contains(&e.minutes) || !action_ok || e.action.chars().count() > 80 {
-            bail!("неправильна подія розкладу");
+            bail!("{}", t!("неправильна подія розкладу"));
         }
     }
     Ok(events)
@@ -162,7 +163,7 @@ pub fn check(events: Vec<Event>) -> Result<Vec<Event>> {
 pub fn check_place(p: Option<Place>) -> Result<Option<Place>> {
     if let Some(p) = &p {
         if !(-90.0..=90.0).contains(&p.lat) || !(-180.0..=180.0).contains(&p.lon) || p.name.chars().count() > 60 {
-            bail!("неправильні координати");
+            bail!("{}", t!("неправильні координати"));
         }
     }
     Ok(p)

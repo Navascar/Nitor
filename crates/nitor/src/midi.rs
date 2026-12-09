@@ -78,5 +78,5 @@ pub fn open(ctx: egui::Context) -> Result<Midi, String> {
 pub fn open(_ctx: egui::Context) -> Result<Midi, String> {
     let (_tx, rx) = channel();
     let _ = Midi { rx, names: vec![] };
-    Err("MIDI-контролери працюють лише у Windows".into())
+    Err(nitor_core::t!("MIDI-контролери працюють лише у Windows").into())
 }

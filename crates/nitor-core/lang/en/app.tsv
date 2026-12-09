@@ -1,0 +1,203 @@
+# nitor (програма): меню, дії, гарячі клавіші, вікно запуску, пульт, оновлення
+Підказки «?»	“?” hints
+Сховати підказки	Hide hints
+Спалах	Flash
+Постійне світло	Steady light
+Строб 5 Гц	Strobe 5 Hz
+Строб 10 Гц	Strobe 10 Hz
+Строб 15 Гц	Strobe 15 Hz
+Інша частота: {hz} Гц…	Other rate: {hz} Hz…
+Інша частота…	Other rate…
+{label}: плавність	{label}: fade
+Одразу	Instant
+0,5 с	0.5 s
+1 с	1 s
+2 с	2 s
+5 с	5 s
+Показувати назву	Show label
+Згорнути назву	Collapse label
+Вибрано: {sel}	Selected: {sel}
+{name}, сегмент {n}	{name}, segment {n}
+Очистити колір	Clear color
+Запустити ефект «{name}»	Run effect “{name}”
+Зупинити ефект	Stop effect
+Вибрати весь прилад	Select whole fixture
+Вибрати всі такі самі прилади	Select all identical fixtures
+Властивості	Properties
+2×клік	Double-click
+Дублювати	Duplicate
+Ще одна плитка на плані	Another tile on the plan
+Прибрати цю плитку з плану	Remove this tile from the plan
+Видалити прилади ({n})	Delete fixtures ({n})
+Видалити прилад	Delete fixture
+Колір: вибрано {sel}	Color: {sel} selected
+Колір: нічого не вибрано	Color: nothing selected
+Копіювати колір	Copy color
+Вставити колір {hex}	Paste color {hex}
+Вставити колір	Paste color
+Яскравість 100%	Brightness 100%
+Яскравість 50%	Brightness 50%
+Зберегти колір у палітру	Save color to palette
+Очистити вибрані	Clear selected
+Очистити все	Clear all
+Застосувати до всіх	Apply to all
+Застосувати до вибраних	Apply to selected
+Колір «{name}»	Color “{name}”
+Застосувати до всіх приладів	Apply to all fixtures
+Зберегти колір вибраного приладу	Save color of selected fixture
+Видалити колір з палітри	Delete color from palette
+Очистити всі прилади	Clear all fixtures
+Очистити вибрані прилади	Clear selected fixtures
+Ефект «{name}», {n} прил.	Effect “{name}”, {n} fixt.
+«{name}» на вибраних	“{name}” on selected
+«{name}» на всіх приладах	“{name}” on all fixtures
+Додати поточний колір у палітру	Add current color to palette
+Очистити палітру	Clear palette
+Сцена «{name}»	Scene “{name}”
+Викликати (перехід {sec} с)	Recall (crossfade {sec} s)
+Викликати	Recall
+Викликати миттєво	Recall instantly
+Перезаписати поточним станом	Overwrite with current state
+Зберегти у файл…	Save to file…
+Показати файл у папці	Show file in folder
+Видалити сцену	Delete scene
+Зберегти нову сцену…	Save new scene…
+Відкрити сцену з файлу…	Open scene from file…
+Група «{name}»	Group “{name}”
+Замінити вибраними приладами	Replace with selected fixtures
+Перейменувати…	Rename…
+Видалити групу	Delete group
+Нова група з вибраних…	New group from selected…
+Вирізати	Cut
+Копіювати	Copy
+Вставити	Paste
+Виділити все	Select all
+Додати прилад…	Add fixture…
+Вибрати всі прилади	Select all fixtures
+Зняти вибір	Deselect
+Інвертувати вибір	Invert selection
+Очистити всі кольори	Clear all colors
+Патч приладів	Fixture patch
+Скасувати|дія	Undo
+Скасувати {name}	Undo {name}
+Повторити	Redo
+Повторити {name}	Redo {name}
+Зупинити всі ефекти	Stop all effects
+Вимкнути Blackout	Turn off Blackout
+Оновити до {v}…	Update to {v}…
+Перевірити оновлення	Check for updates
+приладів: {n}	fixtures: {n}
+сегментів: {n}	segments: {n}
+Спершу виберіть прилади	Select fixtures first
+Скасовано {name}	Undid {name}
+Повторено {name}	Redid {name}
+Дію скасовано	Action undone
+Дію повторено	Action redone
+{name} (копія)	{name} (copy)
+Прилад «{name}» видалено	Fixture “{name}” deleted
+Видалено приладів: {n}	Fixtures deleted: {n}
+Скопійовано {hex}	Copied {hex}
+Спершу виберіть прилад із кольором	Select a fixture with a color first
+Колір збережено в палітру	Color saved to palette
+Колір «{name}» видалено з палітри	Color “{name}” deleted from palette
+Перезаписати сцену «{name}» поточними кольорами?	Overwrite scene “{name}” with the current colors?
+Перезаписати	Overwrite
+Файлу сцени вже немає на цьому місці	The scene file is no longer at this location
+Не вдалося відкрити папку: {e}. Файл сцени: {file}	Could not open the folder: {e}. Scene file: {file}
+Сцену «{name}» видалено	Scene “{name}” deleted
+Назва сцени	Scene name
+Зберегти зміни вигляду?	Save layout changes?
+Ширину й порядок стовпців змінено.	Column widths and order have been changed.
+Зберегти	Save
+Не зберігати	Don’t save
+Підказки сховано. Повернути їх можна в Налаштуваннях, на вкладці «Загальні»	Hints hidden. You can bring them back in Settings, on the “General” tab
+Спершу виберіть прилади для групи	Select fixtures for the group first
+Назва групи	Group name
+Нова назва групи	New group name
+Увімкнути режим оператора	Turn on operator mode
+Лишаться сцени, кольори палітри, групи й майстер. PIN — від 4 до 8 цифр. Без PIN вийти можна, утримуючи кнопку виходу 3 секунди.	Scenes, palette colors, groups and master will remain. PIN — 4 to 8 digits. Without the PIN you can still exit by holding the exit button for 3 seconds.
+Увімкнути	Turn on
+Вийти з режиму оператора	Exit operator mode
+Введіть PIN.	Enter the PIN.
+Вийти	Exit
+Не вдалося підготувати файл сцени: її немає. Збережіть сцену ще раз	Could not prepare the scene file: the scene is missing. Save the scene again
+Зберегти сцену у файл	Save scene to file
+Сцена Nitor	Nitor scene
+Файл збережено: {path}	File saved: {path}
+Не вдалося зберегти файл: {e}. Виберіть іншу теку, наприклад «Документи»	Could not save the file: {e}. Choose another folder, for example “Documents”
+Відкрити сцену з файлу	Open scene from file
+Усі файли	All files
+Це не файл сцени Nitor	This is not a Nitor scene file
+{keys} більше не діє для «{name}»	{keys} no longer applies to “{name}”
+Прожектори згаснуть, розклад не працюватиме, поки Nitor закритий.	The fixtures will go dark, and the schedule won’t run while Nitor is closed.
+Прожектори згаснуть.	The fixtures will go dark.
+Закрити Nitor?	Close Nitor?
+Закрити	Close
+Світло	Light
+Blackout — вимкнути все світло	Blackout — turn off all light
+Спалах — поки клавішу тримають	Flash — while the key is held
+Тап темпу для «у такт музиці»	Tap tempo for “to the beat”
+Очистити кольори	Clear colors
+Вибір приладів	Fixture selection
+Видалити вибрані прилади (Ctrl+Z повертає)	Delete selected fixtures (Ctrl+Z restores)
+Скасування	Undo and redo
+Палітра кольорів	Color palette
+Колір палітри {n}	Palette color {n}
+Вікна	Windows
+Пробіл	Space
+Немає доступу до буфера обміну	No access to the clipboard
+Запуск Nitor	Starting Nitor
+Перевірка оновлень…	Checking for updates…
+Доступна версія {v}	Version {v} is available
+Встановлена версія {v}. Щоб працювати далі, оновіть програму: це займе хвилину, сцени й налаштування збережуться.	Version {v} is installed. To keep working, update the app: it takes a minute, and your scenes and settings will be kept.
+Оновлення Nitor	Updating Nitor
+Підготовка…	Preparing…
+Не вдалося оновити	Update failed
+Перевірте підключення до інтернету й спробуйте ще раз.	Check your internet connection and try again.
+Спробувати ще раз	Try again
+Оновити	Update
+Nitor уже відкрито	Nitor is already open
+Друга копія не запускається, щоб дві програми не керували світлом одночасно. Перейдіть до вже відкритого вікна.	A second copy is not started so that two programs don’t control the lights at the same time. Switch to the window that is already open.
+Перейти до Nitor	Go to Nitor
+режим	mode
+режими	modes
+режимів	modes
+не вдалося запустити потік звуку	could not start the audio thread
+звук доступний лише у Windows, користуйтеся тапом	audio is available only on Windows, use tap instead
+MIDI-контролери працюють лише у Windows	MIDI controllers work only on Windows
+зайнятий іншою програмою — виберіть інший	in use by another program — choose another
+Забагато спроб. Зачекайте {min} хв.	Too many attempts. Wait {min} min.
+Неправильний PIN.	Wrong PIN.
+Не знайдено	Not found
+PIN режиму оператора	Operator mode PIN
+Увійти	Sign in
+Майстер	Master
+Очистити	Clear
+Групи	Groups
+Усі прилади	All fixtures
+Кольори	Colors
+автооновлення доступне лише у версії для Windows	automatic updates are available only in the Windows version
+програму запущено не з теки встановлення — оновіть її інсталятором	the program is not running from its installation folder — update it with the installer
+немає прав на запис у {dir}	no write permission for {dir}
+Немає підключення до інтернету	No internet connection
+Не вдалося перевірити оновлення: {e}	Could not check for updates: {e}
+Перезапуск…	Restarting…
+Оновлення не вдалося: {e}	Update failed: {e}
+Завантаження…	Downloading…
+не вдалося завантажити підпис оновлення: {e}	could not download the update signature: {e}
+Завантаження… {pct}%	Downloading… {pct}%
+файл оновлення завантажено не повністю	the update file was not fully downloaded
+Встановлення…	Installing…
+не вдалося запустити інсталятор: {e}	could not start the installer: {e}
+у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів	this version has no update verification key — install a new version from the releases page
+неправильний ключ перевірки оновлень	invalid update verification key
+пошкоджений підпис оновлення	damaged update signature
+підпис оновлення не збігається — файл не від Nitor, його не запущено	the update signature does not match — the file is not from Nitor and was not run
+встановлення скасовано	installation canceled
+Windows не встановила драйвер	Windows did not install the driver
+клас пристрою: {e}	device class: {e}
+список драйверів: {e}	driver list: {e}
+у Windows не знайдено драйвера WinUSB	the WinUSB driver was not found in Windows
+встановлення: {e}	installation: {e}
+драйвер WinUSB потрібен лише у Windows	the WinUSB driver is needed only on Windows
+автозапуск доступний лише у Windows	autostart is available only on Windows

@@ -25,6 +25,7 @@ mod update;
 
 mod winshell;
 
+use nitor_core::t;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -88,6 +89,12 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // мова — з налаштувань (прочитаних швидко, ще до рушія: її треба й вікну другої копії), інакше мова системи
+    let lang = std::fs::read_to_string(&args.config)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["prefs"]["language"].as_str().map(String::from));
+    app::apply_language(lang.as_deref());
     if args.check {
         attach_console();
         let (lines, code) = nitor_core::outputs::check_udmx();
@@ -385,7 +392,7 @@ impl App {
             TextOp::Paste => match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                 Ok(t) => egui::Event::Paste(t),
                 Err(_) => {
-                    self.toast("Немає доступу до буфера обміну", false);
+                    self.toast(t!("Немає доступу до буфера обміну"), false);
                     return;
                 }
             },
@@ -508,7 +515,7 @@ impl App {
                                 Some(egui::Rect::from_min_size(egui::pos2(w * 0.55, 8.0), egui::vec2(34.0, 34.0)));
                         }
                         "flashmenu" => {
-                            let items = self.light_button_menu("flash", "Спалах", egui::Rect::NOTHING);
+                            let items = self.light_button_menu("flash", t!("Спалах"), egui::Rect::NOTHING);
                             self.menu = Some(menus::MenuState { pos: egui::pos2(500.0, 60.0), items, opened: 0.0 });
                         }
                         "monitor" => self.monitor_open = true,

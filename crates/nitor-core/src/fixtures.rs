@@ -9,6 +9,7 @@
 //! Якщо колірна роль повторюється (`r g b r g b …`), прилад має кілька сегментів:
 //! k-те входження ролі належить сегменту k (LED-бари з незалежними секціями).
 
+use crate::t;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -266,6 +267,33 @@ pub struct Program {
     pub hi: u8,
 }
 
+impl Program {
+    /// Назва поточною мовою (`name` — ключ: українська, за нею підбирається колір превʼю).
+    pub fn label(&self) -> String {
+        if let Some(i) = self.name.strip_prefix("Ефект ") {
+            return t!("Ефект {n}", n = i);
+        }
+        match self.name.as_str() {
+            "Червоний" => t!("Червоний"),
+            "Зелений" => t!("Зелений"),
+            "Синій" => t!("Синій"),
+            "Жовтий" => t!("Жовтий"),
+            "Фіолетовий" => t!("Фіолетовий"),
+            "Блакитний" => t!("Блакитний"),
+            "Білий" => t!("Білий"),
+            "Червоний градієнт" => t!("Червоний градієнт"),
+            "Зелений градієнт" => t!("Зелений градієнт"),
+            "Синій градієнт" => t!("Синій градієнт"),
+            "Фіолетовий градієнт" => t!("Фіолетовий градієнт"),
+            "Жовтий градієнт" => t!("Жовтий градієнт"),
+            "Круговий градієнт" => t!("Круговий градієнт"),
+            "Від звуку" => t!("Від звуку"),
+            other => other,
+        }
+        .into()
+    }
+}
+
 /// Вбудовані програми WASH 243 (CH1 у режимі A001, CH3 у H001). 000–005 — «без ефекту».
 pub fn programs() -> &'static [Program] {
     use std::sync::OnceLock;
@@ -305,7 +333,7 @@ pub fn preset_count() -> u8 {
 pub fn preset_level(n: u8) -> Result<u8> {
     let count = preset_count();
     if !(1..=count).contains(&n) {
-        bail!("пресет має бути 1..{count}");
+        bail!("{}", t!("пресет має бути 1..{count}", count = count));
     }
     let p = &programs()[n as usize - 1];
     Ok(((p.lo as u16 + p.hi as u16) / 2) as u8)
@@ -343,7 +371,7 @@ pub fn fixed_value(role: &str) -> Option<u8> {
 
 pub fn validate_profile(channels: &[String]) -> Result<()> {
     if channels.is_empty() || channels.len() > DMX_CHANNELS {
-        bail!("профіль має містити 1..512 каналів");
+        bail!("{}", t!("профіль має містити 1..512 каналів"));
     }
     let bad: Vec<&str> = channels
         .iter()
@@ -351,18 +379,18 @@ pub fn validate_profile(channels: &[String]) -> Result<()> {
         .map(|c| c.as_str())
         .collect();
     if !bad.is_empty() {
-        bail!("невідомі ролі каналів: {}", bad.join(", "));
+        bail!("{}", t!("невідомі ролі каналів: {roles}", roles = bad.join(", ")));
     }
     Ok(())
 }
 
 pub fn validate_fixture(fx: &Fixture, profiles: &Profiles) -> Result<()> {
     let Some(ch) = profiles.get(&fx.profile) else {
-        bail!("невідомий профіль «{}»", fx.profile);
+        bail!("{}", t!("невідомий профіль «{name}»", name = fx.profile));
     };
     let max = DMX_CHANNELS - ch.len() + 1;
     if !(1..=max).contains(&(fx.address as usize)) {
-        bail!("адреса має бути в межах 1..{max} для профілю з {} каналів", ch.len());
+        bail!("{}", t!("адреса має бути в межах 1..{max} для профілю з {n} каналів", max = max, n = ch.len()));
     }
     Ok(())
 }

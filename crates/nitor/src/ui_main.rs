@@ -7,7 +7,7 @@ use egui::{
 use nitor_core::color::{hsv_to_rgb, rgb_to_hsv};
 use nitor_core::engine::{ColorValues, EffectPatch};
 use nitor_core::fixtures::programs;
-use nitor_core::{Command, EffectKind, Rgb};
+use nitor_core::{Command, EffectKind, Rgb, t};
 
 use crate::app::{Act, App, FLASH_WHITE, FlashHold, c32, cap, readable_text, speed_from_slider};
 use crate::hotkeys::short_key;
@@ -18,16 +18,47 @@ use nitor_ui::anim;
 use nitor_ui::theme::*;
 use nitor_ui::widgets::{self, Kind, Shown, btn, icon_btn, slider_row};
 
-const SLIDERS: [(&str, &str, Color32); 8] = [
-    ("r", "Червоний", Color32::from_rgb(0xff, 0x4d, 0x4d)),
-    ("g", "Зелений", Color32::from_rgb(0x3e, 0xcf, 0x5e)),
-    ("b", "Синій", Color32::from_rgb(0x4f, 0x8c, 0xff)),
-    ("w", "Білий", Color32::WHITE),
-    ("a", "Бурштин", Color32::from_rgb(0xff, 0xb0, 0x00)),
-    ("uv", "УФ", Color32::from_rgb(0x9b, 0x5c, 0xff)),
-    ("dimmer", "Яскравість", Color32::from_rgb(0xcc, 0xcc, 0xcc)),
-    ("strobe", "Строб", Color32::from_rgb(0x88, 0x88, 0x88)),
-];
+fn sliders() -> [(&'static str, &'static str, Color32); 8] {
+    [
+        ("r", t!("Червоний"), Color32::from_rgb(0xff, 0x4d, 0x4d)),
+        ("g", t!("Зелений"), Color32::from_rgb(0x3e, 0xcf, 0x5e)),
+        ("b", t!("Синій"), Color32::from_rgb(0x4f, 0x8c, 0xff)),
+        ("w", t!("Білий"), Color32::WHITE),
+        ("a", t!("Бурштин"), Color32::from_rgb(0xff, 0xb0, 0x00)),
+        ("uv", t!("УФ"), Color32::from_rgb(0x9b, 0x5c, 0xff)),
+        ("dimmer", t!("Яскравість"), Color32::from_rgb(0xcc, 0xcc, 0xcc)),
+        ("strobe", t!("Строб"), Color32::from_rgb(0x88, 0x88, 0x88)),
+    ]
+}
+
+/// Назва панелі чи стовпця поточною мовою; ключ — український текст (за ним же шукається довідка).
+fn panel_title(key: &str) -> &'static str {
+    match key {
+        "Прилади" => t!("Прилади"),
+        "Колір" => t!("Колір"),
+        "Ефекти" => t!("Ефекти"),
+        "Сцени" => t!("Сцени"),
+        "Кольори" => t!("Кольори"),
+        "Групи" => t!("Групи"),
+        "Пресети" => t!("Пресети"),
+        "Ефекти й сцени" => t!("Ефекти й сцени"),
+        _ => "",
+    }
+}
+
+/// Колір у назві градієнтної програми («Червоний градієнт» → «Red»).
+fn gradient_color(name: &str) -> String {
+    match name.strip_suffix(" градієнт").unwrap_or(name) {
+        "Червоний" => t!("Червоний"),
+        "Зелений" => t!("Зелений"),
+        "Синій" => t!("Синій"),
+        "Жовтий" => t!("Жовтий"),
+        "Фіолетовий" => t!("Фіолетовий"),
+        "Круговий" => t!("Круговий"),
+        other => other,
+    }
+    .to_string()
+}
 
 /// Радіус колірного кола на екрані.
 const WHEEL_R: f32 = 110.0;
@@ -140,20 +171,21 @@ impl App {
     /// Олівець: увімкнути редагування вигляду; під час редагування — «Готово» і «Скинути вигляд».
     fn layout_buttons(&mut self, ui: &mut Ui) {
         if !self.layout_edit {
-            let tip = "Змінити вигляд головного екрана";
-            if self.title_icon(ui, "edit", "edit", "Змінити вигляд", Kind::Ghost, None, tip).clicked() {
+            let tip = t!("Змінити вигляд головного екрана");
+            if self.title_icon(ui, "edit", "edit", t!("Змінити вигляд"), Kind::Ghost, None, tip).clicked()
+            {
                 self.act(ui.ctx(), Act::StartLayoutEdit);
             }
             return;
         }
         let c = self.top_compact;
-        let done = if c { icon_btn("check") } else { btn("Готово").icon("check") };
-        if done.primary().tip("Готово: закінчити редагування вигляду").show(ui).clicked()
+        let done = if c { icon_btn("check") } else { btn(t!("Готово")).icon("check") };
+        if done.primary().tip(t!("Готово: закінчити редагування вигляду")).show(ui).clicked()
         {
             self.act(ui.ctx(), Act::AskEndLayoutEdit);
         }
-        let reset = if c { icon_btn("reset") } else { btn("Скинути вигляд").icon("reset") };
-        if reset.kind(Kind::Ghost).tip("Скинути вигляд: стандартні ширина й порядок стовпців").show(ui).clicked()
+        let reset = if c { icon_btn("reset") } else { btn(t!("Скинути вигляд")).icon("reset") };
+        if reset.kind(Kind::Ghost).tip(t!("Скинути вигляд: стандартні ширина й порядок стовпців")).show(ui).clicked()
         {
             self.col_anim = Some((ui.input(|i| i.time), self.col_rects.clone()));
             self.set_prefs(|p| {
@@ -250,7 +282,7 @@ impl App {
         }
         // логотип, назва й версія — до «Про програму»
         let about = ui.interact(brand, Id::new("title-about"), Sense::click());
-        about.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Про програму"));
+        about.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t!("Про програму")));
         if about.clicked() && !self.v.operator {
             self.open_settings(Some(crate::dialogs::Tab::About));
         }
@@ -265,10 +297,10 @@ impl App {
         ui.add_space(S2);
         let mut m = self.v.show.master as f32;
         ui.spacing_mut().item_spacing.x = S1;
-        ui.label(RichText::new("Майстер").size(FS_MD));
+        ui.label(RichText::new(t!("Майстер")).size(FS_MD));
         ui.spacing_mut().item_spacing.x = S3;
         let sw = if self.top_compact { 90.0 } else { 160.0 };
-        let mut changed = widgets::slider_named(ui, "Майстер", &mut m, 0.0, 255.0, ACCENT, sw).changed();
+        let mut changed = widgets::slider_named(ui, t!("Майстер"), &mut m, 0.0, 255.0, ACCENT, sw).changed();
         changed |= widgets::value_box_sized(ui, Id::new("master"), &mut m, 0.0, 255.0, Shown::Pct, 56.0, FS_LG);
         if changed {
             self.send(Command::SetMaster(m as u8));
@@ -277,13 +309,15 @@ impl App {
         let h = self.v.hotkeys.clone();
         let k = |id: &str| short_key(&h, id);
         ui.add_space(S1);
-        let label = if self.sel.is_empty() { "Очистити все" } else { "Очистити вибрані" };
-        if self.top_button(ui, "clear", "eraser", label, Kind::Warn, k("clear"), "Очистити кольори") {
+        let label =
+            if self.sel.is_empty() { t!("Очистити все") } else { t!("Очистити вибрані") };
+        if self.top_button(ui, "clear", "eraser", label, Kind::Warn, k("clear"), t!("Очистити кольори"))
+        {
             self.clear_colors();
         }
         self.flash_button(ui, k("flash"));
         let kind = if self.v.show.blackout { Kind::DangerOn } else { Kind::Danger };
-        if self.top_button(ui, "blackout", "bulbOff", "Blackout", kind, k("blackout"), "Вимкнути все світло")
+        if self.top_button(ui, "blackout", "bulbOff", "Blackout", kind, k("blackout"), t!("Вимкнути все світло"))
         {
             self.send(Command::Blackout(None));
         }
@@ -298,11 +332,11 @@ impl App {
             return;
         }
         let key = short_key(&self.v.hotkeys, "settings");
-        let s = "Налаштування";
+        let s = t!("Налаштування");
         if self.title_icon(ui, "settings", "settings", s, Kind::Ghost, key, s).clicked() {
             self.open_settings(None);
         }
-        let s = "Режим оператора";
+        let s = t!("Режим оператора");
         if self.title_icon(ui, "lock", "lock", s, Kind::Ghost, None, s).clicked() {
             self.act(ui.ctx(), Act::AskOperator);
         }
@@ -315,13 +349,13 @@ impl App {
         let ctx = ui.ctx().clone();
         // кнопки впритул: між ними немає щілин, куди не влучає миша
         ui.spacing_mut().item_spacing.x = 0.0;
-        if window_button(ui, "Закрити", true, |ui, c, hot| {
+        if window_button(ui, t!("Закрити"), true, |ui, c, hot| {
             let fg = if hot { WHITE } else { TEXT };
             nitor_ui::icons::image("x", 18.0, fg).paint_at(ui, Rect::from_center_size(c, vec2(18.0, 18.0)));
         }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        let tip = if max { "Відновити" } else { "Розгорнути" };
+        let tip = if max { t!("Відновити") } else { t!("Розгорнути") };
         if window_button(ui, tip, false, |ui, c, _| {
             let p = ui.painter();
             let s = Stroke::new(1.5_f32, TEXT);
@@ -336,7 +370,7 @@ impl App {
         }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
         }
-        if window_button(ui, "Згорнути", false, |ui, c, _| {
+        if window_button(ui, t!("Згорнути"), false, |ui, c, _| {
             ui.painter().hline(c.x - 6.0..=c.x + 6.0, c.y, Stroke::new(2.0_f32, TEXT));
         }) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -383,9 +417,13 @@ impl App {
     fn flash_button(&mut self, ui: &mut Ui, key: Option<String>) {
         let rate = self.v.prefs.flash_rate;
         let (icon, label, tip) = if rate > 0.0 {
-            ("bolt", format!("Спалах {}\u{a0}Гц", rate.round()), "Строб, поки кнопку тримають")
+            (
+                "bolt",
+                format!("{}\u{a0}{}", t!("Спалах"), t!("{value} Гц", value = rate.round())),
+                t!("Строб, поки кнопку тримають"),
+            )
         } else {
-            ("sun", "Спалах".to_string(), "Повний білий, поки кнопку тримають")
+            ("sun", t!("Спалах").to_string(), t!("Повний білий, поки кнопку тримають"))
         };
         let kind = if self.v.flashing { Kind::Toggled } else { Kind::Outline };
         let r = self.light_button(ui, "flash", icon, &label, kind, key, tip);
@@ -414,15 +452,16 @@ impl App {
                     .shadow(SHADOW)
                     .show(ui, |ui| {
                         ui.set_width(300.0);
-                        ui.label(RichText::new("Спалах").font(bold(FS_MD)));
+                        ui.label(RichText::new(t!("Спалах")).font(bold(FS_MD)));
                         ui.add_space(S1);
-                        ui.label(widgets::muted(
-                            "Поки кнопку тримають — повне світло. З частотою світло блимає, як строб.",
-                        ));
+                        ui.label(widgets::muted(t!(
+                            "Поки кнопку тримають — повне світло. З частотою світло блимає, як строб."
+                        )));
                         ui.add_space(S3);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = S1;
-                            for (v, label) in [(0.0, "Постійно"), (5.0, "5 Гц"), (10.0, "10 Гц"), (15.0, "15 Гц")]
+                            for (v, label) in
+                                [(0.0, t!("Постійно")), (5.0, t!("5 Гц")), (10.0, t!("10 Гц")), (15.0, t!("15 Гц"))]
                             {
                                 let on = (rate - v).abs() < 0.5;
                                 let b = btn(label).small().kind(if on { Kind::Toggled } else { Kind::Normal });
@@ -435,14 +474,14 @@ impl App {
                         ui.add_space(S3);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = S2;
-                            ui.label(widgets::muted("Частота"));
+                            ui.label(widgets::muted(t!("Частота")));
                             let w = ui.available_width() - 56.0 - S2;
                             let max = nitor_core::engine::FLASH_RATE_MAX as f32;
-                            changed |=
-                                widgets::slider_named(ui, "Частота спалаху", &mut rate, 0.0, max, ACCENT, w).changed();
+                            changed |= widgets::slider_named(ui, t!("Частота спалаху"), &mut rate, 0.0, max, ACCENT, w)
+                                .changed();
                             if rate < 0.5 {
                                 // 0 Гц — це «Постійно», а не «нуль спалахів»
-                                ui.allocate_ui(vec2(56.0, CONTROL_H_SM), |ui| ui.label(widgets::muted("Постійно")));
+                                ui.allocate_ui(vec2(56.0, CONTROL_H_SM), |ui| ui.label(widgets::muted(t!("Постійно"))));
                             } else {
                                 changed |=
                                     widgets::value_box(ui, Id::new("flashRate"), &mut rate, 0.0, max, Shown::Hz, 56.0);
@@ -470,7 +509,7 @@ impl App {
         let o = &self.v.output;
         let names = |k: &str| match k {
             "udmx" => "uDMX",
-            "none" => "Симулятор",
+            "none" => t!("Симулятор"),
             "enttec_pro" => "DMX USB Pro",
             "open_dmx" => "Open DMX",
             "artnet" => "Art-Net",
@@ -484,9 +523,9 @@ impl App {
             _ => kind.to_string(),
         };
         let tip = if !o.ok {
-            "Проблема з DMX-виходом. Клацніть, щоб побачити, що сталося, і змінити вихід.".to_string()
+            t!("Проблема з DMX-виходом. Клацніть, щоб побачити, що сталося, і змінити вихід.").to_string()
         } else if o.paused {
-            "Кадри не відправляються, бо все світло вимкнене. Відправка продовжиться, щойно щось увімкнеться."
+            t!("Кадри не відправляються, бо все світло вимкнене. Відправка продовжиться, щойно щось увімкнеться.")
                 .to_string()
         } else {
             cap(&o.status)
@@ -500,7 +539,9 @@ impl App {
         let w = if show_text { chrome + g.size().x } else { S3 * 2.0 + 8.0 };
         let tip = if show_text { tip } else { format!("{text}\n{tip}") };
         let (r, resp) = ui.allocate_exact_size(vec2(w, CONTROL_H_SM), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Вихід DMX: {text}")));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t!("Вихід DMX: {text}", text = text))
+        });
         let p = ui.painter();
         if resp.has_focus() {
             p.rect_stroke(
@@ -553,16 +594,20 @@ impl App {
             return;
         }
         let (icon, text, kind) = if busy {
-            ("refresh", if u.progress.is_empty() { "Оновлення…".to_string() } else { u.progress.clone() }, Kind::Normal)
+            (
+                "refresh",
+                if u.progress.is_empty() { t!("Оновлення…").to_string() } else { u.progress.clone() },
+                Kind::Normal,
+            )
         } else if failed {
-            ("alert", "Оновлення не вдалося".to_string(), Kind::Danger)
+            ("alert", t!("Оновлення не вдалося").to_string(), Kind::Danger)
         } else {
-            ("download", format!("Оновити до {}", u.latest), Kind::Update)
+            ("download", t!("Оновити до {version}", version = u.latest), Kind::Update)
         };
         let tip = if failed {
             u.error.clone()
         } else {
-            format!("Встановлена версія {}, доступна {}", u.current, u.latest)
+            t!("Встановлена версія {current}, доступна {latest}", current = u.current, latest = u.latest)
         };
         let b = if self.top_compact { icon_btn(icon) } else { btn(text.clone()).icon(icon) };
         let tip = if self.top_compact { format!("{text}\n{tip}") } else { tip };
@@ -699,7 +744,7 @@ impl App {
                 let resp = ui
                     .interact(hit, Id::new(("col-edge", k)), Sense::drag())
                     .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-                    .on_hover_text("Потягніть, щоб змінити ширину");
+                    .on_hover_text(t!("Потягніть, щоб змінити ширину"));
                 let hot = resp.hovered() || resp.dragged();
                 ui.painter().vline(x, hit.y_range(), Stroke::new(if hot { 3.0_f32 } else { 2.0 }, ACCENT));
                 // ручка посередині межі
@@ -730,11 +775,11 @@ impl App {
                     egui::UiBuilder::new().max_rect(pair).layout(Layout::left_to_right(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = S1;
-                        if icon_btn("arrowLeft").small().tip("Зсунути межу ліворуч").show(ui).clicked()
+                        if icon_btn("arrowLeft").small().tip(t!("Зсунути межу ліворуч")).show(ui).clicked()
                         {
                             step = -COL_STEP;
                         }
-                        if icon_btn("arrowRight").small().tip("Зсунути межу праворуч").show(ui).clicked()
+                        if icon_btn("arrowRight").small().tip(t!("Зсунути межу праворуч")).show(ui).clicked()
                         {
                             step = COL_STEP;
                         }
@@ -749,7 +794,7 @@ impl App {
         // посередині внизу стовпця — назва й стрілки «ліворуч / праворуч»
         let mut swap = None;
         for (i, r) in rects.iter().enumerate() {
-            let name = COLS.iter().find(|c| c.0 == order[i]).map_or("", |c| c.3);
+            let name = COLS.iter().find(|c| c.0 == order[i]).map_or("", |c| panel_title(c.3));
             let size =
                 vec2(widgets::text_width(ui, name, bold(FS_MD)) + 2.0 * CONTROL_H_SM + 2.0 * S3, CONTROL_H_SM + S2);
             let bar = Rect::from_center_size(pos2(r.center().x, r.bottom() - S4 - size.y / 2.0), size);
@@ -759,18 +804,18 @@ impl App {
                 |ui| {
                     ui.spacing_mut().item_spacing.x = S1;
                     let left = if wide {
-                        "Перемістити ліворуч"
+                        t!("Перемістити ліворуч")
                     } else {
-                        "Перемістити раніше"
+                        t!("Перемістити раніше")
                     };
                     if icon_btn("arrowLeft").small().kind(Kind::Ghost).enabled(i > 0).tip(left).show(ui).clicked() {
                         swap = Some(i - 1);
                     }
                     ui.label(RichText::new(name).font(bold(FS_MD)));
                     let right = if wide {
-                        "Перемістити праворуч"
+                        t!("Перемістити праворуч")
                     } else {
-                        "Перемістити далі"
+                        t!("Перемістити далі")
                     };
                     if icon_btn("arrowRight").small().kind(Kind::Ghost).enabled(i < 2).tip(right).show(ui).clicked() {
                         swap = Some(i);
@@ -850,29 +895,35 @@ impl App {
         // пояснення розділу: що це і навіщо, а не перелік клавіш
         Some(match title {
             "Прилади" => {
-                "Ваші прожектори, по плитці на кожен. Тут вибирають, якими приладами керувати: колір і ефекти діють \
+                t!(
+                    "Ваші прожектори, по плитці на кожен. Тут вибирають, якими приладами керувати: колір і ефекти діють \
                  на вибрані, а якщо нічого не вибрано — на всі. «План» показує прилади так, як вони стоять на сцені."
+                )
             }
             "Колір" => {
-                "Ручне керування світлом: тут задають колір і яскравість вибраних приладів. Цей колір прилади світять, \
+                t!(
+                    "Ручне керування світлом: тут задають колір і яскравість вибраних приладів. Цей колір прилади світять, \
                  доки не ввімкнете ефект чи сцену."
+                )
             }
             "Ефекти" => {
-                "Автоматичні зміни світла: веселка, біжучий вогник, мерехтіння тощо. Ефект грає на вибраних \
-                 приладах сам, без вашої участі, і може йти в такт музиці."
+                t!("Автоматичні зміни світла: веселка, біжучий вогник, мерехтіння тощо. Ефект грає на вибраних \
+                 приладах сам, без вашої участі, і може йти в такт музиці.")
             }
             "Сцени" => {
-                "Збережені стани світла: кольори приладів і, за бажанням, ефект. Потрібні, щоб на виступі одним \
-                 кліком повернути заздалегідь налаштоване світло."
+                t!("Збережені стани світла: кольори приладів і, за бажанням, ефект. Потрібні, щоб на виступі одним \
+                 кліком повернути заздалегідь налаштоване світло.")
             }
-            "Кольори" => "Готові кольори: один клік фарбує прилади цим кольором, без жодних налаштувань.",
+            "Кольори" => t!("Готові кольори: один клік фарбує прилади цим кольором, без жодних налаштувань."),
             "Групи" => {
-                "Збережені набори приладів, наприклад «Ліва стійка» чи «Задник». Потрібні, щоб швидко вибирати ті \
-                 самі прилади, не клацаючи кожен."
+                t!("Збережені набори приладів, наприклад «Ліва стійка» чи «Задник». Потрібні, щоб швидко вибирати ті \
+                 самі прилади, не клацаючи кожен.")
             }
             "Пресети" => {
-                "Вбудовані програми самого прожектора: він сам змінює кольори, а Nitor лише вмикає вибрану програму. \
+                t!(
+                    "Вбудовані програми самого прожектора: він сам змінює кольори, а Nitor лише вмикає вибрану програму. \
                  Корисно, коли потрібна програма приладу, а не ефект Nitor."
+                )
             }
             _ => return None,
         })
@@ -883,7 +934,8 @@ impl App {
     fn panel_head(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
         let id = ui.id().with(("panel-head", title));
         let right_w: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-        let title_w = widgets::text_width(ui, title, bold(FS_LG)) + 26.0; // з «?»
+        let shown = panel_title(title);
+        let title_w = widgets::text_width(ui, shown, bold(FS_LG)) + 26.0; // з «?»
         let fits = title_w + S4 + right_w <= ui.available_width();
         let row = |ui: &mut Ui, right: Box<dyn FnOnce(&mut Ui) + '_>| -> f32 {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.scope(right).response.rect.width()).inner
@@ -891,7 +943,7 @@ impl App {
         let used = if fits {
             ui.horizontal(|ui| {
                 ui.set_min_height(CONTROL_H_SM);
-                widgets::h2(ui, title);
+                widgets::h2(ui, shown);
                 if let Some(h) = Self::panel_help(title) {
                     widgets::help(ui, h);
                 }
@@ -901,7 +953,7 @@ impl App {
         } else {
             ui.horizontal(|ui| {
                 ui.set_min_height(CONTROL_H_SM);
-                widgets::h2(ui, title);
+                widgets::h2(ui, shown);
                 if let Some(h) = Self::panel_help(title) {
                     widgets::help(ui, h);
                 }
@@ -926,16 +978,16 @@ impl App {
         let h = self.v.hotkeys.clone();
         Self::panel_head(ui, "Прилади", |ui| {
             ui.spacing_mut().item_spacing.x = S1;
-            if btn("Інверсія").small().key(short_key(&h, "selectInvert")).show(ui).clicked() {
+            if btn(t!("Інверсія")).small().key(short_key(&h, "selectInvert")).show(ui).clicked() {
                 acts.push(Act::SelectInvert);
             }
-            if btn("Жодного").small().key(short_key(&h, "selectNone")).show(ui).clicked() {
+            if btn(t!("Жодного")).small().key(short_key(&h, "selectNone")).show(ui).clicked() {
                 acts.push(Act::SelectNone);
             }
-            if btn("Усі").small().key(short_key(&h, "selectAll")).show(ui).clicked() {
+            if btn(t!("Усі")).small().key(short_key(&h, "selectAll")).show(ui).clicked() {
                 acts.push(Act::SelectAll);
             }
-            if btn("Додати").small().icon("plus").tip("Додати прилад").show(ui).clicked() {
+            if btn(t!("Додати")).small().icon("plus").tip(t!("Додати прилад")).show(ui).clicked() {
                 acts.push(Act::OpenAdd);
             }
         });
@@ -949,13 +1001,13 @@ impl App {
         self.groups_row(ui);
         let desc = self.sel_description();
         ui.label(widgets::muted(if desc.is_empty() {
-            "Нічого не вибрано".into()
+            t!("Нічого не вибрано").into()
         } else {
-            format!("Вибрано {desc}")
+            t!("Вибрано {desc}", desc = desc)
         }));
         ui.add_space(S2);
         let mut plan = self.v.prefs.plan;
-        let opts = [(false, "Сітка"), (true, "План")];
+        let opts = [(false, t!("Сітка")), (true, t!("План"))];
         if widgets::segmented(ui, Id::new("plan-seg"), &mut plan, &opts, None) {
             self.set_prefs(|p| p.plan = plan);
         }
@@ -1016,12 +1068,12 @@ impl App {
             widgets::empty_state(
                 ui,
                 "bulb",
-                "Приладів ще немає",
-                "Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки.",
+                t!("Приладів ще немає"),
+                t!("Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки."),
             );
             ui.add_space(S3);
             ui.vertical_centered(|ui| {
-                let b = btn("Додати прилад").icon("plus");
+                let b = btn(t!("Додати прилад")).icon("plus");
                 add = if adapter { b } else { b.primary() }.show(ui).clicked();
             });
         };
@@ -1032,12 +1084,12 @@ impl App {
                 widgets::empty_state_accent(
                     ui,
                     "plug",
-                    "Адаптер не підключено",
-                    "Підключіть USB-адаптер DMX і виберіть його. Без обладнання можна спробувати «Симулятор».",
+                    t!("Адаптер не підключено"),
+                    t!("Підключіть USB-адаптер DMX і виберіть його. Без обладнання можна спробувати «Симулятор»."),
                 );
                 ui.add_space(S3);
                 ui.vertical_centered(|ui| {
-                    open_output = btn("Вибрати вихід").primary().show(ui).clicked();
+                    open_output = btn(t!("Вибрати вихід")).primary().show(ui).clicked();
                 });
             };
             // адаптер першим, прилади під ним
@@ -1092,12 +1144,12 @@ impl App {
         let mut moved: Option<[i16; 2]> = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
-            ui.label(widgets::muted("Зсунути вибрані"));
+            ui.label(widgets::muted(t!("Зсунути вибрані")));
             for (icon, tip, d) in [
-                ("arrowLeft", "Ліворуч", [-PLAN_STEP, 0]),
-                ("arrowRight", "Праворуч", [PLAN_STEP, 0]),
-                ("arrowUp", "Вгору", [0, -PLAN_STEP]),
-                ("arrowDown", "Вниз", [0, PLAN_STEP]),
+                ("arrowLeft", t!("Ліворуч"), [-PLAN_STEP, 0]),
+                ("arrowRight", t!("Праворуч"), [PLAN_STEP, 0]),
+                ("arrowUp", t!("Вгору"), [0, -PLAN_STEP]),
+                ("arrowDown", t!("Вниз"), [0, PLAN_STEP]),
             ] {
                 if icon_btn(icon).small().enabled(!sel.is_empty()).tip(tip).show(ui).clicked() {
                     moved = Some(d);
@@ -1243,7 +1295,7 @@ impl App {
             p.rect_stroke(rect.expand(2.0), radius(R_LG + 2), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
         }
         let end_addr = self.v.end(f);
-        let label = format!("{}, DMX {}–{}", f.name, f.address, end_addr);
+        let label = t!("{name}, DMX {from}–{to}", name = f.name, from = f.address, to = end_addr);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &label));
         // смуга LED-бару (і бар в режимі з одним сегментом) чи кругла лампа
         let n = self.v.bar_cells(f);
@@ -1273,10 +1325,10 @@ impl App {
                 let sid = if n == 1 { f.id.clone() } else { format!("{}#{k}", f.id) };
                 let cresp = ui
                     .interact(cr, Id::new(("seg", &sid, copy)), Sense::click())
-                    .on_hover_text(format!("Сегмент {}", k + 1));
+                    .on_hover_text(t!("Сегмент {n}", n = k + 1));
                 p.rect_filled(cr, egui::CornerRadius::same(3), paint(live.get(k), k));
                 let seg_sel = self.sel.contains(&sid);
-                let seg_name = format!("{}, сегмент {}", f.name, k + 1);
+                let seg_name = t!("{name}, сегмент {n}", name = f.name, n = k + 1);
                 cresp.widget_info(|| {
                     egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, seg_sel, &seg_name)
                 });
@@ -1342,7 +1394,7 @@ impl App {
         let second = if selected { TEXT.lerp_to_gamma(ACCENT, 0.35) } else { MUTED };
         text(&format!("DMX {}–{}", f.address, end), font(FS_SM), second, &mut lamp_bottom);
         let badge = if let Some(n) = f.preset {
-            programs().get(n as usize - 1).map_or(format!("Пресет {n}"), |p| p.name.clone())
+            programs().get(n as usize - 1).map_or_else(|| t!("Пресет {n}", n = n), |p| p.label())
         } else if eff_ids.contains(&f.id) {
             self.v.show.effect.kind.label().to_string()
         } else {
@@ -1373,7 +1425,7 @@ impl App {
     fn color_panel(&mut self, ui: &mut Ui) -> Rect {
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H_SM);
-            widgets::h2(ui, "Колір");
+            widgets::h2(ui, t!("Колір"));
             widgets::help(ui, Self::panel_help("Колір").unwrap_or_default());
         });
         ui.add_space(S3 - S2);
@@ -1393,7 +1445,7 @@ impl App {
         ui.add_space(S5);
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H_SM);
-            widgets::h2(ui, "Пресети");
+            widgets::h2(ui, t!("Пресети"));
             widgets::help(ui, Self::panel_help("Пресети").unwrap_or_default());
         });
         ui.add_space(S3 - S2);
@@ -1401,8 +1453,10 @@ impl App {
             widgets::empty_state(
                 ui,
                 "grid",
-                "Пресети недоступні в цьому режимі",
-                "Вбудовані програми працюють лише в деяких режимах DMX (у WASH 243 — H001 і A001). Двічі клацніть прилад і натисніть «Змінити режим». Режим на самому приладі теж має бути таким самим.",
+                t!("Пресети недоступні в цьому режимі"),
+                t!(
+                    "Вбудовані програми працюють лише в деяких режимах DMX (у WASH 243 — H001 і A001). Двічі клацніть прилад і натисніть «Змінити режим». Режим на самому приладі теж має бути таким самим."
+                ),
             );
         } else {
             self.presets_pane(ui, &targets);
@@ -1496,7 +1550,7 @@ impl App {
         }
         let first = items.first().and_then(|i| self.item_color(i));
         ui.spacing_mut().item_spacing.y = S2;
-        for (key, label, color) in SLIDERS {
+        for (key, label, color) in sliders() {
             let always = ["r", "g", "b", "w", "dimmer"].contains(&key);
             // строб — лише коли вибрано прилад, що його має
             if !always && !roles.contains(key) || key == "strobe" && items.is_empty() {
@@ -1522,7 +1576,8 @@ impl App {
     }
 
     fn presets_pane(&mut self, ui: &mut Ui, targets: &[String]) {
-        let groups = [("color", "Кольори"), ("effect", "Ефекти"), ("gradient", "Градієнти"), ("sound", "Звук")];
+        let groups =
+            [("color", t!("Кольори")), ("effect", t!("Ефекти")), ("gradient", t!("Градієнти")), ("sound", t!("Звук"))];
         let fx: Vec<nitor_core::Fixture> = targets.iter().filter_map(|id| self.v.fixture(id).cloned()).collect();
         let mut used = std::collections::HashMap::new();
         for f in &fx {
@@ -1557,9 +1612,12 @@ impl App {
                     ),
                     vec2(cw, CONTROL_H),
                 );
-                let resp = ui
-                    .interact(r, Id::new(("prog", n)), Sense::click())
-                    .on_hover_text(format!("{}, DMX {}–{}", p.name, p.lo, p.hi));
+                let resp = ui.interact(r, Id::new(("prog", n)), Sense::click()).on_hover_text(t!(
+                    "{name}, DMX {from}–{to}",
+                    name = p.label(),
+                    from = p.lo,
+                    to = p.hi
+                ));
                 let c = used.get(&n).copied().unwrap_or(0);
                 let (fill, stroke, fg) = if c > 0 && c == fx.len() {
                     (ACCENT_STRONG, ACCENT_STRONG, WHITE)
@@ -1568,14 +1626,14 @@ impl App {
                 } else {
                     (if resp.hovered() { LINE } else { RAISED }, Color32::TRANSPARENT, TEXT)
                 };
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, c > 0, &p.name));
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, c > 0, p.label()));
                 widgets::focus_ring(ui, &resp, r, R_MD);
                 let painter = ui.painter();
                 painter.rect(r, radius(R_MD), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
                 let label = match group {
                     "effect" => p.name.replace("Ефект ", ""),
-                    "gradient" => p.name.replace(" градієнт", ""),
-                    _ => p.name.clone(),
+                    "gradient" => gradient_color(&p.name),
+                    _ => p.label(),
                 };
                 let sw = program_swatch(p);
                 let tw = widgets::text_width(ui, &label, font(FS_SM));
@@ -1594,13 +1652,13 @@ impl App {
         }
         ui.add_space(S4);
         let mut speed = fx.first().map_or(128.0, |f| f.speed as f32);
-        if slider_row(ui, Id::new("presetSpeed"), "Швидкість", &mut speed, 255.0, ACCENT, Shown::Pct, 84.0, false)
+        if slider_row(ui, Id::new("presetSpeed"), t!("Швидкість"), &mut speed, 255.0, ACCENT, Shown::Pct, 84.0, false)
         {
             self.send(Command::Preset { ids: targets.to_vec(), n: None, speed: Some(speed as u8) });
         }
         ui.add_space(S3 - S2);
         let any = fx.iter().any(|f| f.preset.is_some());
-        if btn("Вимкнути пресет").icon("stop").enabled(any).show(ui).clicked() {
+        if btn(t!("Вимкнути пресет")).icon("stop").enabled(any).show(ui).clicked() {
             self.send(Command::Preset { ids: targets.to_vec(), n: Some(None), speed: None });
         }
     }
@@ -1625,9 +1683,9 @@ impl App {
             }
             let shown = cur.map(|c| c.hex().to_uppercase()).unwrap_or_default();
             let mut text: String = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| shown.clone());
-            let r = widgets::input(ui, &mut text, "#RRGGBB", 110.0).on_hover_text(
-                "Вписати колір, наприклад #FF8000. Діє на вибрані прилади або на всі, якщо нічого не вибрано",
-            );
+            let r = widgets::input(ui, &mut text, "#RRGGBB", 110.0).on_hover_text(t!(
+                "Вписати колір, наприклад #FF8000. Діє на вибрані прилади або на всі, якщо нічого не вибрано"
+            ));
             field = r.rect;
             if r.changed() {
                 ui.data_mut(|d| d.remove::<bool>(err_id));
@@ -1656,13 +1714,15 @@ impl App {
         });
         if ui.data(|d| d.get_temp::<bool>(err_id).unwrap_or(false)) {
             ui.painter().rect_stroke(field, radius(R_MD), Stroke::new(2.0_f32, DANGER), StrokeKind::Inside);
-            ui.label(RichText::new("Потрібно 3 або 6 знаків 0–9 і A–F, наприклад #FF8000").size(FS_SM).color(DANGER));
+            ui.label(
+                RichText::new(t!("Потрібно 3 або 6 знаків 0–9 і A–F, наприклад #FF8000")).size(FS_SM).color(DANGER),
+            );
         }
     }
 
     /// Смужка з 8 умовних приладів: вибраний ефект ще до запуску, з тією ж швидкістю, розкидом і палітрою.
     fn effect_preview(&mut self, ui: &mut Ui, w: f32) {
-        if !self.fold(ui, "effPreview", "Перегляд", None, true) {
+        if !self.fold(ui, "effPreview", t!("Перегляд"), None, true) {
             return;
         }
         let eff = nitor_core::Effect {
@@ -1713,7 +1773,7 @@ impl App {
     /// Крива переходу між сценами: три плитки з графіком (налаштування зберігається).
     fn fade_curve_row(&mut self, ui: &mut Ui, w: f32) {
         use nitor_core::engine::FadeCurve;
-        if !self.fold(ui, "fadeCurve", "Крива переходу", None, false) {
+        if !self.fold(ui, "fadeCurve", t!("Крива переходу"), None, false) {
             return;
         }
         let cur = self.v.prefs.fade_curve;
@@ -1721,9 +1781,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
             let curves = [
-                (FadeCurve::Linear, "Рівно", "Світло змінюється рівномірно"),
-                (FadeCurve::EaseIn, "М'який старт", "Спершу повільно, наприкінці швидше"),
-                (FadeCurve::EaseOut, "М'який кінець", "Спершу швидко, наприкінці плавно сповільнюється"),
+                (FadeCurve::Linear, t!("Рівно"), t!("Світло змінюється рівномірно")),
+                (FadeCurve::EaseIn, t!("М'який старт"), t!("Спершу повільно, наприкінці швидше")),
+                (FadeCurve::EaseOut, t!("М'який кінець"), t!("Спершу швидко, наприкінці плавно сповільнюється")),
             ];
             let cw = (w - 2.0 * S1) / 3.0;
             for (c, name, tip) in curves {
@@ -1783,8 +1843,8 @@ impl App {
             widgets::empty_state(
                 ui,
                 "layers",
-                "Збережених сцен немає",
-                "Налаштуйте світло, введіть назву нижче й натисніть «Зберегти».",
+                t!("Збережених сцен немає"),
+                t!("Налаштуйте світло, введіть назву нижче й натисніть «Зберегти»."),
             );
             ui.add_space(S4);
         }
@@ -1797,9 +1857,9 @@ impl App {
                 // значок окремо від назви: вмикає й вимикає сцену
                 let on = self.v.active_scene.as_deref() == Some(name.as_str());
                 let (icon, tip, kind) = if on {
-                    ("stop", "Вимкнути сцену", Kind::Toggled)
+                    ("stop", t!("Вимкнути сцену"), Kind::Toggled)
                 } else {
-                    ("play", "Увімкнути сцену", Kind::Normal)
+                    ("play", t!("Увімкнути сцену"), Kind::Normal)
                 };
                 if icon_btn(icon).round().kind(kind).tip(tip).show(ui).clicked() {
                     if on {
@@ -1835,10 +1895,10 @@ impl App {
                     let m = self.scene_menu(Some(&name));
                     self.want_menu(m);
                 }
-                if icon_btn("download").small().tip("Зберегти сцену у файл").show(ui).clicked() {
+                if icon_btn("download").small().tip(t!("Зберегти сцену у файл")).show(ui).clicked() {
                     self.act(ui.ctx(), Act::SaveSceneFile(name.clone()));
                 }
-                if icon_btn("trash").small().tip("Видалити сцену").show(ui).clicked() {
+                if icon_btn("trash").small().tip(t!("Видалити сцену")).show(ui).clicked() {
                     self.act(ui.ctx(), Act::DeleteScene(name.clone()));
                 }
             });
@@ -1852,13 +1912,13 @@ impl App {
             ui.add_space(S3 - S2);
         }
         ui.horizontal(|ui| {
-            let r = widgets::input(ui, &mut self.scene_name, "Назва нової сцени", w - 110.0);
+            let r = widgets::input(ui, &mut self.scene_name, t!("Назва нової сцени"), w - 110.0);
             if r.secondary_clicked() {
                 let m = self.input_menu(r.id);
                 self.want_menu(m);
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let label = if self.flashing("sceneSave") { "Збережено" } else { "Зберегти" };
+            let label = if self.flashing("sceneSave") { t!("Збережено") } else { t!("Зберегти") };
             let kind = if self.flashing("sceneSave") { Kind::Done } else { Kind::Normal };
             let mut b = btn(label).kind(kind).min_width(100.0);
             if self.flashing("sceneSave") {
@@ -1867,7 +1927,7 @@ impl App {
             if b.show(ui).clicked() || enter {
                 let name = self.scene_name.trim().to_string();
                 if name.is_empty() {
-                    self.toast("Вкажіть назву сцени", false);
+                    self.toast(t!("Вкажіть назву сцени"), false);
                 } else {
                     let with_effect = self.scene_with_effect;
                     if self.send(Command::SaveScene { name, with_effect }) {
@@ -1878,14 +1938,14 @@ impl App {
             }
         });
         ui.add_space(S3 - S2);
-        widgets::check(ui, &mut self.scene_with_effect, "Зберегти разом з ефектом");
+        widgets::check(ui, &mut self.scene_with_effect, t!("Зберегти разом з ефектом"));
         ui.add_space(S3 - S2);
-        widgets::field_label(ui, "Час переходу, с");
+        widgets::field_label(ui, t!("Час переходу, с"));
         widgets::number_f(ui, &mut self.scene_fade, 0.0, 60.0, 0.1, 1, w);
         ui.add_space(S3 - S2);
         self.fade_curve_row(ui, w);
         ui.add_space(S3 - S2);
-        if btn("Відкрити з файлу").small().icon("upload").show(ui).clicked() {
+        if btn(t!("Відкрити з файлу")).small().icon("upload").show(ui).clicked() {
             self.act(ui.ctx(), Act::OpenSceneFile);
         }
         Rect::from_min_max(start, pos2(start.x + w, ui.cursor().min.y))
@@ -1894,9 +1954,9 @@ impl App {
     /// Кнопка в заголовку «Ефектів» і «Сцен»: перемістити блок вище чи нижче.
     fn swap_button(ui: &mut Ui, on_top: bool) -> bool {
         let (icon, tip) = if on_top {
-            ("arrowDown", "Перемістити нижче")
+            ("arrowDown", t!("Перемістити нижче"))
         } else {
-            ("arrowUp", "Перемістити вище")
+            ("arrowUp", t!("Перемістити вище"))
         };
         icon_btn(icon).small().kind(Kind::Ghost).tip(tip).show(ui).clicked()
     }
@@ -1932,7 +1992,7 @@ impl App {
                     .small()
                     .icon("users")
                     .kind(if on { Kind::Toggled } else { Kind::Normal })
-                    .tip(format!("Приладів: {n}. Shift + клік — додати до вибору"))
+                    .tip(t!("Приладів: {n}. Shift + клік — додати до вибору", n = n))
                     .show(ui);
                 if r.clicked() {
                     self.pick_group(&name, shift);
@@ -1943,11 +2003,11 @@ impl App {
                 }
             }
             if !self.v.operator
-                && btn("Група")
+                && btn(t!("Група"))
                     .small()
                     .icon("plus")
                     .enabled(!self.sel.is_empty())
-                    .tip("Зберегти вибрані прилади як групу")
+                    .tip(t!("Зберегти вибрані прилади як групу"))
                     .show(ui)
                     .clicked()
             {
@@ -1961,16 +2021,17 @@ impl App {
     fn exit_operator_button(&mut self, ui: &mut Ui) {
         const HOLD: f32 = 3.0;
         if self.v.has_pin {
-            if btn("Вийти").icon("lock").tip("Вийти з режиму оператора").show(ui).clicked() {
+            if btn(t!("Вийти")).icon("lock").tip(t!("Вийти з режиму оператора")).show(ui).clicked()
+            {
                 self.act(ui.ctx(), Act::AskExitOperator);
             }
             return;
         }
         let held = self.exit_hold.map_or(0.0, |t| t.elapsed().as_secs_f32());
-        let r = btn("Вийти")
+        let r = btn(t!("Вийти"))
             .icon("lock")
             .progress(held / HOLD)
-            .tip("Утримуйте 3 секунди, щоб вийти з режиму оператора")
+            .tip(t!("Утримуйте 3 секунди, щоб вийти з режиму оператора"))
             .show(ui);
         if !r.is_pointer_button_down_on() {
             self.exit_hold = None;
@@ -1997,16 +2058,19 @@ impl App {
                 ui.painter().vline(col(i).left(), full.y_range(), Stroke::new(1.0_f32, LINE));
             }
             let groups = |app: &mut App, ui: &mut Ui| {
-                let target =
-                    if app.sel.is_empty() { "Для всіх приладів" } else { "Для вибраних" };
+                let target = if app.sel.is_empty() {
+                    t!("Для всіх приладів")
+                } else {
+                    t!("Для вибраних")
+                };
                 Self::panel_head(ui, "Групи", |ui| {
                     ui.label(widgets::muted(target));
                 });
                 if app.v.show.groups.is_empty() {
-                    ui.label(widgets::muted("Груп немає — кольори й сцени діють на всі прилади"));
+                    ui.label(widgets::muted(t!("Груп немає — кольори й сцени діють на всі прилади")));
                 } else {
                     app.groups_row(ui);
-                    if !app.sel.is_empty() && btn("Усі прилади").small().show(ui).clicked() {
+                    if !app.sel.is_empty() && btn(t!("Усі прилади")).small().show(ui).clicked() {
                         app.sel.clear();
                     }
                 }
@@ -2019,7 +2083,7 @@ impl App {
                 Self::panel_head(ui, "Сцени", |_| {});
                 let names: Vec<String> = app.v.show.scenes.keys().cloned().collect();
                 if names.is_empty() {
-                    ui.label(widgets::muted("Збережених сцен немає"));
+                    ui.label(widgets::muted(t!("Збережених сцен немає")));
                 }
                 let bw = ui.available_width();
                 for name in names {
@@ -2137,8 +2201,14 @@ impl App {
             );
             let key = short_key(&h, &format!("static{}", i + 1)).filter(|_| !self.v.prefs.hide_keys);
             let tip = match &key {
-                Some(k) => format!("{} — {k}\nAlt + утримання — спалах цим кольором", c.name),
-                None => format!("{}\nAlt + утримання — спалах цим кольором", c.name),
+                Some(k) => t!(
+                    "{name} — {key}\nAlt + утримання — спалах цим кольором",
+                    name = nitor_core::engine::color_label(&c.name),
+                    key = k
+                ),
+                None => {
+                    t!("{name}\nAlt + утримання — спалах цим кольором", name = nitor_core::engine::color_label(&c.name))
+                }
             };
             let sense = if i == cur { Sense::click() } else { Sense::CLICK };
             let resp = ui.interact(r, Id::new(("swatch", i)), sense).on_hover_text(tip);
@@ -2166,7 +2236,9 @@ impl App {
             if resp.clicked() {
                 ui.data_mut(|d| d.insert_temp(cur_id, i));
             }
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &c.name));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, nitor_core::engine::color_label(&c.name))
+            });
             let rr = if resp.is_pointer_button_down_on() { r.shrink(1.0) } else { r };
             paint_static_chip(ui, rr, c.hex, c.w.is_some_and(|w| w > 0), R_SM);
             ui.painter().rect_stroke(rr, radius(R_SM), Stroke::new(1.0_f32, rgba(0, 0, 0, 0.4)), StrokeKind::Inside);
@@ -2211,12 +2283,12 @@ impl App {
         let can = self.first_sel_color().is_some_and(|(c, w)| c != Rgb::BLACK || w > 0);
         let sense = if can { Sense::click() } else { Sense::hover() };
         let tip = if can {
-            "Зберегти колір вибраного приладу в палітру"
+            t!("Зберегти колір вибраного приладу в палітру")
         } else {
-            "Виберіть прилад, щоб зберегти його колір"
+            t!("Виберіть прилад, щоб зберегти його колір")
         };
         let resp = ui.interact(r, Id::new("swatch-add"), sense).on_hover_text(tip);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, can, "Зберегти колір у палітру"));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, can, t!("Зберегти колір у палітру")));
         let a = if can { 1.0 } else { 0.45 };
         let hot = resp.hovered() && can;
         ui.painter().rect(
@@ -2263,10 +2335,13 @@ impl App {
                 pos2(area.left() + (i % cols) as f32 * (cw + gap), area.top() + (i / cols) as f32 * (48.0 + gap)),
                 vec2(cw, 48.0),
             );
-            let resp = ui
-                .interact(r, Id::new(("static", i)), Sense::click())
-                .on_hover_text(format!("{}\nAlt + утримання — спалах цим кольором", c.name));
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &c.name));
+            let resp = ui.interact(r, Id::new(("static", i)), Sense::click()).on_hover_text(t!(
+                "{name}\nAlt + утримання — спалах цим кольором",
+                name = nitor_core::engine::color_label(&c.name)
+            ));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, nitor_core::engine::color_label(&c.name))
+            });
             let with_w = c.w.is_some_and(|w| w > 0);
             let rr = if resp.is_pointer_button_down_on() { r.shrink(1.0) } else { r };
             paint_static_chip(ui, rr, c.hex, with_w, R_MD);
@@ -2290,7 +2365,12 @@ impl App {
                 );
             }
             // напівжирний не дрібніший за 14 px (Windows 11); довга назва переноситься на другий рядок
-            let mut job = egui::text::LayoutJob::simple(c.name.clone(), bold(FS_MD), fg, r.width() - 2.0 * S1);
+            let mut job = egui::text::LayoutJob::simple(
+                nitor_core::engine::color_label(&c.name).to_string(),
+                bold(FS_MD),
+                fg,
+                r.width() - 2.0 * S1,
+            );
             job.wrap.max_rows = 2;
             job.halign = Align::Center;
             let g = ui.fonts(|f| f.layout_job(job));
@@ -2314,7 +2394,7 @@ impl App {
     fn effects_block(&mut self, ui: &mut Ui) {
         let e = self.v.show.effect.clone();
         let state = if e.kind != EffectKind::None {
-            format!("{}, {} прил.", e.kind.label(), e.ids.len())
+            t!("{effect}, {n} прил.", effect = e.kind.label(), n = e.ids.len())
         } else {
             String::new()
         };
@@ -2332,7 +2412,7 @@ impl App {
             self.act(ui.ctx(), Act::SwapSide);
         }
         let w = ui.available_width();
-        widgets::field_label(ui, "Ефект");
+        widgets::field_label(ui, t!("Ефект"));
         let opts: Vec<(EffectKind, String)> =
             EffectKind::ALL.iter().skip(1).map(|k| (*k, k.label().to_string())).collect();
         widgets::select(ui, "effType", &mut self.eff.kind, &opts, w);
@@ -2361,23 +2441,33 @@ impl App {
         let still = self.eff.kind == EffectKind::Static;
         if still {
             ui.label(widgets::muted(
-                "Прилади світять своїм кольором із вкладки «Колір» (або палітрою). З «У такт музиці» яскравість спалахує на кожен удар.",
+                t!("Прилади світять своїм кольором із вкладки «Колір» (або палітрою). З «У такт музиці» яскравість спалахує на кожен удар."),
             ));
         } else {
-            changed |= compact(ui, "Швидкість", "effSpeed", &mut self.eff.speed, 1.0, Some(format!("{hz:.2} Гц")), "");
+            changed |= compact(
+                ui,
+                t!("Швидкість"),
+                "effSpeed",
+                &mut self.eff.speed,
+                1.0,
+                Some(t!("{value} Гц", value = format!("{hz:.2}"))),
+                "",
+            );
             ui.add_space(S2);
-            let spread = "Зсуває прилади один відносно одного: на нулі всі світять однаково, з більшим значенням колір біжить від приладу до приладу.";
-            changed |= compact(ui, "Розкид фази", "effSpread", &mut self.eff.spread, 0.0, None, spread);
+            let spread = t!(
+                "Зсуває прилади один відносно одного: на нулі всі світять однаково, з більшим значенням колір біжить від приладу до приладу."
+            );
+            changed |= compact(ui, t!("Розкид фази"), "effSpread", &mut self.eff.spread, 0.0, None, spread);
         }
         ui.add_space(S2);
         self.effect_preview(ui, w);
         ui.add_space(S2);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
-            ui.label(widgets::muted("Палітра"));
+            ui.label(widgets::muted(t!("Палітра")));
             widgets::help(
                 ui,
-                "Набір кольорів, з яких складається ефект. Без палітри ефект бере власний колір кожного приладу.",
+                t!("Набір кольорів, з яких складається ефект. Без палітри ефект бере власний колір кожного приладу."),
             );
             ui.add_space(S1);
             let mut remove = None;
@@ -2393,7 +2483,7 @@ impl App {
                 // прибирання у два кліки: перший позначає колір хрестиком, другий прибирає
                 let armed_id = Id::new("palette-armed");
                 let armed = ui.data(|d| d.get_temp::<usize>(armed_id)) == Some(i);
-                let name = format!("Колір палітри {}", i + 1);
+                let name = t!("Колір палітри {n}", n = i + 1);
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
                 if resp.hovered() || armed {
                     ui.painter().rect_stroke(
@@ -2411,9 +2501,9 @@ impl App {
                 widgets::focus_ring(ui, &resp, r, R_SM);
                 let focused = resp.has_focus();
                 let tip = if armed {
-                    "Клацніть ще раз, щоб прибрати"
+                    t!("Клацніть ще раз, щоб прибрати")
                 } else {
-                    "Прибрати з палітри"
+                    t!("Прибрати з палітри")
                 };
                 if resp.on_hover_text(tip).clicked() {
                     if armed {
@@ -2431,7 +2521,7 @@ impl App {
                 changed = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_btn("plus").small().tip("Додати поточний колір у палітру").show(ui).clicked()
+                if icon_btn("plus").small().tip(t!("Додати поточний колір у палітру")).show(ui).clicked()
                 {
                     self.act(ui.ctx(), Act::AddPaletteColor);
                 }
@@ -2439,51 +2529,52 @@ impl App {
         });
         ui.add_space(S3 - S2);
         ui.horizontal(|ui| {
-            changed |= widgets::switch(ui, &mut self.eff.by_seg, "По сегментах").changed();
+            changed |= widgets::switch(ui, &mut self.eff.by_seg, t!("По сегментах")).changed();
             widgets::help(
                 ui,
-                "Для LED-барів: ефект біжить уздовж сегментів бару, ніби кожен сегмент — окремий прилад.",
+                t!("Для LED-барів: ефект біжить уздовж сегментів бару, ніби кожен сегмент — окремий прилад."),
             );
         });
         ui.add_space(S3 - S2);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
-            widgets::field_label(ui, "Порядок приладів");
+            widgets::field_label(ui, t!("Порядок приладів"));
             widgets::help(
                 ui,
-                "Послідовність, у якій ефект проходить по приладах: за адресами DMX або за їхнім місцем на плані сцени.",
+                t!("Послідовність, у якій ефект проходить по приладах: за адресами DMX або за їхнім місцем на плані сцени."),
             );
         });
         use nitor_core::effects::Order;
         let orders = [
-            (Order::Ids, "За адресами".to_string()),
-            (Order::Left, "Зліва направо (за планом)".to_string()),
-            (Order::Center, "Від центру (за планом)".to_string()),
-            (Order::Circle, "По колу (за планом)".to_string()),
+            (Order::Ids, t!("За адресами").to_string()),
+            (Order::Left, t!("Зліва направо (за планом)").to_string()),
+            (Order::Center, t!("Від центру (за планом)").to_string()),
+            (Order::Circle, t!("По колу (за планом)").to_string()),
         ];
         changed |= widgets::select(ui, "effOrder", &mut self.eff.order, &orders, ui.available_width());
         ui.add_space(S3 - S2);
         ui.horizontal(|ui| {
-            changed |= widgets::switch(ui, &mut self.eff.beat, "У такт музиці").changed();
+            changed |= widgets::switch(ui, &mut self.eff.beat, t!("У такт музиці")).changed();
             widgets::help(
                 ui,
-                "Прив'язує ефект до музики: він крокує на кожен удар. Темп береться зі звуку комп'ютера, мікрофона, VirtualDJ або з тапу.",
+                t!("Прив'язує ефект до музики: він крокує на кожен удар. Темп береться зі звуку комп'ютера, мікрофона, VirtualDJ або з тапу."),
             );
         });
         if self.eff.beat {
             if !still {
                 ui.add_space(S3 - S2);
-                changed |= widgets::switch(ui, &mut self.eff.beat_pulse, "Спалах яскравості на кожен удар").changed();
+                changed |=
+                    widgets::switch(ui, &mut self.eff.beat_pulse, t!("Спалах яскравості на кожен удар")).changed();
             }
             ui.add_space(S3 - S2);
             ui.horizontal(|ui| {
                 match self.v.bpm {
                     None => {
-                        ui.label(RichText::new("Темп: темп ще невідомий").size(FS_MD));
+                        ui.label(RichText::new(t!("Темп: темп ще невідомий")).size(FS_MD));
                     }
                     Some(b) => {
                         // число BPM прокручується, коли темп змінюється
-                        ui.label(RichText::new("Темп:").size(FS_MD));
+                        ui.label(RichText::new(t!("Темп:")).size(FS_MD));
                         let num = format!("{b:.0}");
                         let nw = widgets::text_width(ui, "000", font(FS_MD));
                         let (r, _) = ui.allocate_exact_size(vec2(nw, FS_MD * 1.3), Sense::hover());
@@ -2506,7 +2597,7 @@ impl App {
                         let wait = (60.0 / b as f32 - a).max(0.01);
                         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f32(wait));
                     }
-                    if btn("Тап").small().key(key).ring(age).tip("Натискайте в такт музиці").show(ui).clicked()
+                    if btn(t!("Тап")).small().key(key).ring(age).tip(t!("Натискайте в такт музиці")).show(ui).clicked()
                     {
                         let now = self.core.now();
                         self.send(Command::Beat(now));
@@ -2514,10 +2605,13 @@ impl App {
                 });
             });
             ui.add_space(S3 - S2);
-            widgets::field_label(ui, "Джерело ударів");
+            widgets::field_label(ui, t!("Джерело ударів"));
             let mut src = self.v.audio;
-            let opts =
-                [(AudioSource::Loopback, "Комп'ютер"), (AudioSource::Mic, "Мікрофон"), (AudioSource::Off, "Лише тап")];
+            let opts = [
+                (AudioSource::Loopback, t!("Комп'ютер")),
+                (AudioSource::Mic, t!("Мікрофон")),
+                (AudioSource::Off, t!("Лише тап")),
+            ];
             if widgets::segmented(ui, Id::new("audio-seg"), &mut src, &opts, Some(w)) {
                 self.send(Command::SetAudio(src));
             }
@@ -2526,13 +2620,17 @@ impl App {
                 ui.label(widgets::muted(cap(&err)));
             }
             if self.v.bpm.is_some() {
-                ui.label(widgets::muted("Швидкість ефекту береться з темпу"));
+                ui.label(widgets::muted(t!("Швидкість ефекту береться з темпу")));
             }
         }
         ui.add_space(S3 - S2);
         // «Запустити» — на всю ширину, «Зупинити» — значком праворуч, щоб обидві вміщалися в картці
         ui.allocate_ui_with_layout(vec2(w, CONTROL_H), Layout::right_to_left(Align::Center), |ui| {
-            if icon_btn("stop").key(short_key(&self.v.hotkeys, "effectStop")).tip("Зупинити ефект").show(ui).clicked()
+            if icon_btn("stop")
+                .key(short_key(&self.v.hotkeys, "effectStop"))
+                .tip(t!("Зупинити ефект"))
+                .show(ui)
+                .clicked()
             {
                 self.send(Command::SetEffect(EffectPatch { kind: Some(EffectKind::None), ..Default::default() }));
             }
@@ -2545,12 +2643,12 @@ impl App {
                 Kind::Primary
             };
             let (icon, label) = if flash {
-                ("check", "Запущено")
+                ("check", t!("Запущено"))
             } else if self.sel_fixtures().is_empty() {
                 // без вибору ефект іде на всі прилади (Act::RunEffectSelected) — підпис каже саме це
-                ("play", "Запустити на всіх")
+                ("play", t!("Запустити на всіх"))
             } else {
-                ("play", "Запустити на вибраних")
+                ("play", t!("Запустити на вибраних"))
             };
             if btn(label).icon(icon).kind(kind).full_width().show(ui).clicked() {
                 self.act(ui.ctx(), Act::RunEffectSelected);
@@ -2569,7 +2667,7 @@ impl App {
             let (r, resp) = ui.allocate_exact_size(vec2(inner.width(), 22.0), Sense::click());
             let open = self.monitor_open;
             resp.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, "DMX-монітор")
+                egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, t!("DMX-монітор"))
             });
             widgets::focus_ring(ui, &resp, r, R_SM);
             // трикутник розкриття малюємо самі: у шрифтах Windows може не бути гліфа «▸»
@@ -2583,16 +2681,16 @@ impl App {
             ui.painter().text(
                 pos2(r.left() + 16.0, r.center().y),
                 Align2::LEFT_CENTER,
-                "DMX-монітор",
+                t!("DMX-монітор"),
                 bold(FS_MD),
                 TEXT,
             );
             if open {
-                let tw = 16.0 + widgets::text_width(ui, "DMX-монітор", bold(FS_MD));
+                let tw = 16.0 + widgets::text_width(ui, t!("DMX-монітор"), bold(FS_MD));
                 ui.painter().text(
                     pos2(r.left() + tw + S2, r.center().y),
                     Align2::LEFT_CENTER,
-                    format!("Відправлено кадрів: {frames}"),
+                    t!("Відправлено кадрів: {frames}", frames = frames),
                     font(FS_SM),
                     MUTED,
                 );
@@ -2695,11 +2793,12 @@ impl App {
                                 if t.undo.is_some()
                                     && t.undo == last_step
                                     && !operator
-                                    && btn("Повернути").small().key(undo_key.clone()).show(ui).clicked()
+                                    && btn(t!("Повернути")).small().key(undo_key.clone()).show(ui).clicked()
                                 {
                                     undo_seq = Some(t.seq);
                                 }
-                                if !t.info && icon_btn("x").small().kind(Kind::Plain).tip("Закрити").show(ui).clicked()
+                                if !t.info
+                                    && icon_btn("x").small().kind(Kind::Plain).tip(t!("Закрити")).show(ui).clicked()
                                 {
                                     close.push(t.seq);
                                 }
@@ -2824,7 +2923,7 @@ fn paint_swatch(p: &egui::Painter, r: Rect, sw: Swatch, gradient: bool) {
 
 /// Значення числа з плаваючою крапкою для підказки.
 fn scene_tip(name: &str) -> String {
-    format!("{name}\nAlt + утримання — спалах цією сценою")
+    t!("{name}\nAlt + утримання — спалах цією сценою", name = name)
 }
 
 /// Alt затиснуто під час взаємодії з кнопкою.
@@ -2844,7 +2943,7 @@ fn window_button(ui: &mut Ui, tip: &str, close: bool, paint: impl FnOnce(&Ui, Po
     if close {
         hit.max.x = screen.right();
     }
-    let resp = ui.interact(hit, Id::new(("window-btn", close, tip == "Згорнути")), Sense::click());
+    let resp = ui.interact(hit, Id::new(("window-btn", close, tip == t!("Згорнути"))), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
     let p = ui.painter();
     if resp.hovered() {

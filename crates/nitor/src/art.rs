@@ -1,6 +1,7 @@
 //! Схематичне зображення приладу: форма за типом, світлодіоди — його кольори, у барів — сегменти.
 
 use nitor_core::library::LibModel;
+use nitor_core::t;
 
 pub const LED: [(&str, &str, &str); 6] = [
     ("r", "#ff4a4a", "R"),
@@ -106,14 +107,7 @@ pub fn svg(fx: &LibModel) -> String {
 
 /// «1 режим», «2 режими», «5 режимів».
 pub fn modes_text(n: usize) -> String {
-    let (d, h) = (n % 10, n % 100);
-    let w = if d == 1 && h != 11 {
-        "режим"
-    } else if (2..=4).contains(&d) && !(12..=14).contains(&h) {
-        "режими"
-    } else {
-        "режимів"
-    };
+    let w = nitor_core::i18n::plural(n, t!("режим"), t!("режими"), t!("режимів"));
     format!("{n} {w}")
 }
 

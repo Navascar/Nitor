@@ -98,6 +98,23 @@ mod imp {
         Ok(())
     }
 
+    /// Тека, куди Nitor встановлено раніше (`InstallLocation` у «Параметри → Програми»).
+    pub fn installed_dir() -> Option<PathBuf> {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+        let k = RegKey::predef(HKEY_CURRENT_USER).open_subkey(UNINST_KEY).ok()?;
+        let dir: String = k.get_value("InstallLocation").ok()?;
+        (!dir.is_empty()).then(|| PathBuf::from(dir))
+    }
+
+    /// Мова інтерфейсу Windows: українська, якщо такою є мова системи, інакше англійська.
+    pub fn system_language() -> nitor_core::i18n::Lang {
+        use windows::Win32::Globalization::GetUserDefaultUILanguage;
+        // LANG_UKRAINIAN = 0x22 — основна мова в молодших 10 бітах LANGID
+        let id = unsafe { GetUserDefaultUILanguage() };
+        if id & 0x3ff == 0x22 { nitor_core::i18n::Lang::Uk } else { nitor_core::i18n::Lang::En }
+    }
+
     pub fn unregister() {
         use winreg::RegKey;
         use winreg::enums::HKEY_CURRENT_USER;
@@ -176,6 +193,14 @@ mod imp {
         Ok(())
     }
     pub fn unregister() {}
+    pub fn installed_dir() -> Option<PathBuf> {
+        None
+    }
+    /// Мова з `LANG`; `C`/`POSIX` (типово в CI й xvfb) — українська.
+    pub fn system_language() -> nitor_core::i18n::Lang {
+        use nitor_core::i18n::{Lang, env_locale};
+        env_locale().filter(|l| !l.starts_with('C') && l != "POSIX").map_or(Lang::Uk, |l| Lang::from_locale(&l))
+    }
     pub fn app_running() -> bool {
         false
     }
@@ -187,6 +212,11 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// Тека програми: де її встановлено раніше, інакше тека даних (`%LOCALAPPDATA%\Nitor`).
+pub fn install_dir() -> PathBuf {
+    installed_dir().unwrap_or_else(app_dir)
+}
 
 /// Закриває запущений Nitor і чекає, поки він завершиться. `false` — не закрився.
 pub fn close_app(timeout_s: u32) -> bool {

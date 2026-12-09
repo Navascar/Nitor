@@ -3,6 +3,7 @@
 //! Час передається явно (`now` — секунди монотонного годинника), тож рушій детермінований
 //! і перевіряється тестами без очікування.
 
+use crate::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -81,6 +82,38 @@ pub fn default_static_colors() -> Vec<StaticColor> {
         c("Ніжно-рожевий", "#ff80c0"),
         c("Персиковий", "#ff9060"),
     ]
+}
+
+/// Назва кольору для показу: стандартні кольори зберігаються українською назвою (це ключ у config.json),
+/// а показуються поточною мовою; назви, які дав користувач, — як є.
+pub fn color_label(name: &str) -> &str {
+    match name {
+        "Червоний" => t!("Червоний"),
+        "Помаранчевий" => t!("Помаранчевий"),
+        "Жовтий" => t!("Жовтий"),
+        "Зелений" => t!("Зелений"),
+        "Бірюзовий" => t!("Бірюзовий"),
+        "Блакитний" => t!("Блакитний"),
+        "Синій" => t!("Синій"),
+        "Фіолетовий" => t!("Фіолетовий"),
+        "Пурпуровий" => t!("Пурпуровий"),
+        "Рожевий" => t!("Рожевий"),
+        "Теплий білий" => t!("Теплий білий"),
+        "Білий" => t!("Білий"),
+        "Холодний білий" => t!("Холодний білий"),
+        "Малиновий" => t!("Малиновий"),
+        "Бурштиновий" => t!("Бурштиновий"),
+        "Лимонний" => t!("Лимонний"),
+        "Салатовий" => t!("Салатовий"),
+        "Смарагдовий" => t!("Смарагдовий"),
+        "Аквамарин" => t!("Аквамарин"),
+        "Небесний" => t!("Небесний"),
+        "Індиго" => t!("Індиго"),
+        "Лавандовий" => t!("Лавандовий"),
+        "Ніжно-рожевий" => t!("Ніжно-рожевий"),
+        "Персиковий" => t!("Персиковий"),
+        other => other,
+    }
 }
 
 fn d255() -> u8 {
@@ -238,6 +271,9 @@ pub struct Prefs {
     /// Крива переходу між сценами.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_curve: FadeCurve,
+    /// Мова інтерфейсу (`uk`, `en`); без запису — мова системи.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// «Зменшити рух»: `None` — як у налаштуваннях системи.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reduce_motion: Option<bool>,
@@ -638,29 +674,29 @@ impl Command {
     /// Назва дії для підказки «Скасувати …» (знахідний відмінок).
     pub fn undo_label(name: &str) -> &'static str {
         match name {
-            "set_color" => "зміну кольору",
-            "static_color" => "статичний колір",
-            "clear" => "очищення",
-            "preset" => "пресет",
-            "set_master" => "зміну майстра",
-            "add_static_color" => "збереження кольору",
-            "delete_static_color" => "видалення кольору",
+            "set_color" => t!("зміну кольору"),
+            "static_color" => t!("статичний колір"),
+            "clear" => t!("очищення"),
+            "preset" => t!("пресет"),
+            "set_master" => t!("зміну майстра"),
+            "add_static_color" => t!("збереження кольору"),
+            "delete_static_color" => t!("видалення кольору"),
             "blackout" => "Blackout",
-            "set_effect" => "зміну ефекту",
-            "add_fixture" => "додавання приладу",
-            "update_fixture" => "зміну приладу",
-            "delete_fixtures" => "видалення приладів",
-            "move_fixture" => "переміщення приладу",
-            "place_fixture" => "переміщення на плані",
-            "place_copies" => "зміну копій на плані",
-            "save_scene" => "збереження сцени",
-            "recall_scene" => "виклик сцени",
-            "delete_scene" => "видалення сцени",
-            "import_scene" => "відкриття сцени з файлу",
-            "save_profile" => "збереження профілю",
-            "delete_profile" => "видалення профілю",
-            "set_groups" => "зміну груп",
-            _ => "дію",
+            "set_effect" => t!("зміну ефекту"),
+            "add_fixture" => t!("додавання приладу"),
+            "update_fixture" => t!("зміну приладу"),
+            "delete_fixtures" => t!("видалення приладів"),
+            "move_fixture" => t!("переміщення приладу"),
+            "place_fixture" => t!("переміщення на плані"),
+            "place_copies" => t!("зміну копій на плані"),
+            "save_scene" => t!("збереження сцени"),
+            "recall_scene" => t!("виклик сцени"),
+            "delete_scene" => t!("видалення сцени"),
+            "import_scene" => t!("відкриття сцени з файлу"),
+            "save_profile" => t!("збереження профілю"),
+            "delete_profile" => t!("видалення профілю"),
+            "set_groups" => t!("зміну груп"),
+            _ => t!("дію"),
         }
     }
 }
@@ -759,7 +795,7 @@ pub fn check_hotkeys(raw: IndexMap<String, Vec<String>>) -> Result<IndexMap<Stri
     let mut out = IndexMap::new();
     for (action, keys) in raw.into_iter().take(64) {
         if action.chars().count() > 40 || !keys.iter().all(|k| !k.is_empty() && k.chars().count() <= 40) {
-            bail!("неправильні гарячі клавіші");
+            bail!("{}", t!("неправильні гарячі клавіші"));
         }
         out.insert(action, keys.into_iter().take(4).collect());
     }
@@ -856,7 +892,11 @@ impl Engine {
     }
 
     fn fx_index(&self, id: &str) -> Result<usize> {
-        self.show.fixtures.iter().position(|f| f.id == id).ok_or_else(|| err!("прилад {id} не знайдено"))
+        self.show
+            .fixtures
+            .iter()
+            .position(|f| f.id == id)
+            .ok_or_else(|| err!("{}", t!("прилад {id} не знайдено", id = id)))
     }
 
     pub fn channels(&self, fx: &Fixture) -> &[String] {
@@ -1007,13 +1047,13 @@ impl Engine {
     fn apply(&mut self, cmd: Command, now: f64) -> Result<()> {
         match cmd {
             Command::Undo => {
-                let (name, snap) = self.undo.pop().ok_or_else(|| err!("Немає дій для скасування"))?;
+                let (name, snap) = self.undo.pop().ok_or_else(|| err!("{}", t!("Немає дій для скасування")))?;
                 self.redo.push((name, self.show.clone()));
                 self.restore(snap);
                 self.last_undo = Some(name);
             }
             Command::Redo => {
-                let (name, snap) = self.redo.pop().ok_or_else(|| err!("Немає дій для повторення"))?;
+                let (name, snap) = self.redo.pop().ok_or_else(|| err!("{}", t!("Немає дій для повторення")))?;
                 self.undo.push((name, self.show.clone()));
                 self.restore(snap);
                 self.last_undo = Some(name);
@@ -1024,11 +1064,11 @@ impl Engine {
             Command::StaticColor { ids, source } => self.static_color(&ids, source)?,
             Command::AddStaticColor { name, hex, w } => {
                 if self.show.static_colors.len() >= STATIC_COLORS_MAX {
-                    bail!("у палітрі вже {STATIC_COLORS_MAX} кольорів");
+                    bail!("{}", t!("у палітрі вже {max} кольорів", max = STATIC_COLORS_MAX));
                 }
                 let (w, hex_w) = if w > 0 { (Some(w), Some(hex)) } else { (None, None) };
                 if self.show.static_colors.iter().any(|c| c.hex == hex && c.w == w) {
-                    bail!("такий колір уже є в палітрі");
+                    bail!("{}", t!("такий колір уже є в палітрі"));
                 }
                 let name = name.trim();
                 let name = if name.is_empty() { hex.hex() } else { truncate_chars(name, 40) };
@@ -1037,7 +1077,7 @@ impl Engine {
             Command::DeleteStaticColor { index } => {
                 self.static_at(index)?;
                 if index < default_static_colors().len() {
-                    bail!("стандартний колір не можна видалити");
+                    bail!("{}", t!("стандартний колір не можна видалити"));
                 }
                 self.show.static_colors.remove(index);
             }
@@ -1081,7 +1121,7 @@ impl Engine {
             Command::SaveProfile { name, channels, assign_to } => self.save_profile(&name, channels, assign_to)?,
             Command::RawSet { address, value } => {
                 if !(1..=DMX_CHANNELS as u16).contains(&address) {
-                    bail!("адреса має бути 1..512");
+                    bail!("{}", t!("адреса має бути 1..512"));
                 }
                 self.raw.insert(address as usize - 1, value);
             }
@@ -1097,10 +1137,10 @@ impl Engine {
             },
             Command::DeleteProfile { name } => {
                 if self.show.fixtures.iter().any(|f| f.profile == name) {
-                    bail!("профіль використовується приладами");
+                    bail!("{}", t!("профіль використовується приладами"));
                 }
                 if default_profiles().contains_key(&name) {
-                    bail!("вбудований профіль не можна видалити");
+                    bail!("{}", t!("вбудований профіль не можна видалити"));
                 }
                 self.show.profiles.shift_remove(&name);
             }
@@ -1122,7 +1162,7 @@ impl Engine {
             Command::SaveScene { name, with_effect } => {
                 let name = name.trim().to_string();
                 if name.is_empty() {
-                    bail!("вкажіть назву сцени");
+                    bail!("{}", t!("вкажіть назву сцени"));
                 }
                 let fixtures = self.show.fixtures.iter().map(|f| (f.id.clone(), SceneState::of(f))).collect();
                 let effect = with_effect.then(|| self.show.effect.clone());
@@ -1161,7 +1201,7 @@ impl Engine {
             Command::SetGroups(groups) => self.show.groups = self.check_groups(groups)?,
             Command::Operator { on, pin } => {
                 if !on && !self.pin_ok(&pin) {
-                    bail!("неправильний PIN");
+                    bail!("{}", t!("неправильний PIN"));
                 }
                 self.operator = on;
             }
@@ -1171,7 +1211,7 @@ impl Engine {
                     None
                 } else {
                     if !(4..=8).contains(&pin.len()) || !pin.chars().all(|c| c.is_ascii_digit()) {
-                        bail!("PIN — від 4 до 8 цифр");
+                        bail!("{}", t!("PIN — від 4 до 8 цифр"));
                     }
                     let salt = new_id();
                     Some(format!("{salt}:{}", pin_hash(&salt, pin)))
@@ -1236,7 +1276,7 @@ impl Engine {
         for (name, ids) in raw {
             let name = truncate_chars(name.trim(), 40);
             if name.is_empty() {
-                bail!("назва групи не може бути порожньою");
+                bail!("{}", t!("назва групи не може бути порожньою"));
             }
             let mut v: Vec<String> = vec![];
             for id in ids {
@@ -1247,7 +1287,7 @@ impl Engine {
             out.insert(name, v);
         }
         if out.len() > 32 {
-            bail!("забагато груп (максимум 32)");
+            bail!("{}", t!("забагато груп (максимум 32)"));
         }
         Ok(out)
     }
@@ -1285,7 +1325,10 @@ impl Engine {
 
     fn static_at(&self, index: usize) -> Result<&StaticColor> {
         // список міг змінитися (інше вікно, скасування) — тоді зрозуміла помилка
-        self.show.static_colors.get(index).ok_or_else(|| err!("цього кольору вже немає — список кольорів змінився"))
+        self.show
+            .static_colors
+            .get(index)
+            .ok_or_else(|| err!("{}", t!("цього кольору вже немає — список кольорів змінився")))
     }
 
     fn set_color(&mut self, ids: &[String], values: &ColorValues) {
@@ -1337,7 +1380,7 @@ impl Engine {
             targets = (0..self.show.fixtures.len()).filter(|&i| self.has_presets(&self.show.fixtures[i])).collect();
         }
         if targets.is_empty() {
-            bail!("Пресети доступні лише приладам з каналом програми");
+            bail!("{}", t!("Пресети доступні лише приладам з каналом програми"));
         }
         self.fade = None;
         for &i in &targets {
@@ -1455,7 +1498,7 @@ impl Engine {
         let Some(channels) = &spec.channels else {
             let name = self.ensure_profile(&spec.profile);
             if !self.show.profiles.contains_key(&name) {
-                bail!("невідомий профіль «{name}»");
+                bail!("{}", t!("невідомий профіль «{name}»", name = name));
             }
             let model = if self.is_device(&name) { model } else { None };
             return Ok((name, model));
@@ -1469,7 +1512,7 @@ impl Engine {
             }
         }
         if name.is_empty() {
-            bail!("вкажіть назву профілю");
+            bail!("{}", t!("вкажіть назву профілю"));
         }
         let base = name.clone();
         let mut k = 2;
@@ -1492,7 +1535,7 @@ impl Engine {
         let given = name.trim();
         let base = {
             let n = truncate_chars(given, 80);
-            if n.trim().is_empty() { "Прожектор".to_string() } else { n }
+            if n.trim().is_empty() { t!("Прожектор").to_string() } else { n }
         };
         let mut new = vec![];
         for i in 0..count {
@@ -1564,10 +1607,10 @@ impl Engine {
     fn save_profile(&mut self, name: &str, channels: Vec<String>, assign_to: Option<String>) -> Result<()> {
         let name = name.trim().to_string();
         if name.is_empty() {
-            bail!("вкажіть назву профілю");
+            bail!("{}", t!("вкажіть назву профілю"));
         }
         if default_profiles().contains_key(&name) {
-            bail!("вбудований профіль не можна змінити");
+            bail!("{}", t!("вбудований профіль не можна змінити"));
         }
         let channels: Vec<String> = channels.iter().map(|c| c.trim().to_string()).collect();
         validate_profile(&channels)?;
@@ -1593,7 +1636,12 @@ impl Engine {
     }
 
     fn recall_scene(&mut self, name: &str, fade: f64, now: f64) -> Result<()> {
-        let scene = self.show.scenes.get(name).ok_or_else(|| err!("сцену «{name}» не знайдено"))?.clone();
+        let scene = self
+            .show
+            .scenes
+            .get(name)
+            .ok_or_else(|| err!("{}", t!("сцену «{name}» не знайдено", name = name)))?
+            .clone();
         let fade = if fade.is_finite() { fade.max(0.0) } else { 0.0 };
         let targets: Vec<(String, SceneState, SceneState)> = scene
             .fixtures

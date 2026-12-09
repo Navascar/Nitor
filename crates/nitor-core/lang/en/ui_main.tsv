@@ -1,0 +1,138 @@
+# Переклад головного вікна (crates/nitor/src/ui_main.rs)
+Колір	Color
+Пресети	Presets
+Ефекти й сцени	Effects and scenes
+Круговий	Circular
+Змінити вигляд головного екрана	Change the layout of the main screen
+Змінити вигляд	Edit layout
+Готово	Done
+Готово: закінчити редагування вигляду	Done: finish editing the layout
+Скинути вигляд	Reset layout
+Скинути вигляд: стандартні ширина й порядок стовпців	Reset layout: default column widths and order
+Вимкнути все світло	Turn off all lights
+Режим оператора	Operator mode
+Розгорнути	Maximize
+Згорнути	Minimize
+{value} Гц	{value} Hz
+Строб, поки кнопку тримають	Strobe while the button is held
+Повний білий, поки кнопку тримають	Full white while the button is held
+Поки кнопку тримають — повне світло. З частотою світло блимає, як строб.	While the button is held — full light. With a rate set, the light blinks like a strobe.
+Постійно	Steady
+5 Гц	5 Hz
+10 Гц	10 Hz
+15 Гц	15 Hz
+Частота	Rate
+Частота спалаху	Flash rate
+Проблема з DMX-виходом. Клацніть, щоб побачити, що сталося, і змінити вихід.	DMX output problem. Click to see what happened and change the output.
+Кадри не відправляються, бо все світло вимкнене. Відправка продовжиться, щойно щось увімкнеться.	Frames are not being sent because all lights are off. Sending resumes as soon as something turns on.
+Вихід DMX: {text}	DMX output: {text}
+Оновлення…	Updating…
+Оновлення не вдалося	Update failed
+Встановлена версія {current}, доступна {latest}	Installed version {current}, {latest} is available
+Потягніть, щоб змінити ширину	Drag to change the width
+Зсунути межу ліворуч	Move the edge left
+Зсунути межу праворуч	Move the edge right
+Перемістити ліворуч	Move left
+Перемістити раніше	Move earlier
+Перемістити праворуч	Move right
+Перемістити далі	Move later
+Ваші прожектори, по плитці на кожен. Тут вибирають, якими приладами керувати: колір і ефекти діють на вибрані, а якщо нічого не вибрано — на всі. «План» показує прилади так, як вони стоять на сцені.	Your lights, one tile each. Choose which fixtures to control here: color and effects apply to the selected ones, or to all if nothing is selected. “Plan” shows the fixtures as they stand on stage.
+Ручне керування світлом: тут задають колір і яскравість вибраних приладів. Цей колір прилади світять, доки не ввімкнете ефект чи сцену.	Manual light control: set the color and brightness of the selected fixtures here. The fixtures keep this color until you start an effect or a scene.
+Автоматичні зміни світла: веселка, біжучий вогник, мерехтіння тощо. Ефект грає на вибраних приладах сам, без вашої участі, і може йти в такт музиці.	Automatic light changes: rainbow, chase, twinkle and more. The effect plays on the selected fixtures on its own and can follow the beat of the music.
+Збережені стани світла: кольори приладів і, за бажанням, ефект. Потрібні, щоб на виступі одним кліком повернути заздалегідь налаштоване світло.	Saved light states: fixture colors and, optionally, an effect. They bring back a prepared look with one click during a show.
+Готові кольори: один клік фарбує прилади цим кольором, без жодних налаштувань.	Ready-made colors: one click paints the fixtures with that color, no setup needed.
+Збережені набори приладів, наприклад «Ліва стійка» чи «Задник». Потрібні, щоб швидко вибирати ті самі прилади, не клацаючи кожен.	Saved sets of fixtures, such as “Left stand” or “Backdrop”. They let you quickly select the same fixtures without clicking each one.
+Вбудовані програми самого прожектора: він сам змінює кольори, а Nitor лише вмикає вибрану програму. Корисно, коли потрібна програма приладу, а не ефект Nitor.	Built-in programs of the light itself: it changes colors on its own, and Nitor only starts the chosen program. Useful when you want the fixture’s own program rather than a Nitor effect.
+Інверсія	Invert
+Жодного	None
+Усі	All
+Нічого не вибрано	Nothing selected
+Вибрано {desc}	Selected: {desc}
+Сітка	Grid
+План	Plan
+Адаптер не підключено	No adapter connected
+Підключіть USB-адаптер DMX і виберіть його. Без обладнання можна спробувати «Симулятор».	Connect a USB DMX adapter and select it. Without hardware, you can try “Simulator”.
+Вибрати вихід	Choose output
+Зсунути вибрані	Move selected
+Ліворуч	Left
+Праворуч	Right
+Вгору	Up
+Вниз	Down
+{name}, DMX {from}–{to}	{name}, DMX {from}–{to}
+Сегмент {n}	Segment {n}
+Пресет {n}	Preset {n}
+Пресети недоступні в цьому режимі	Presets are not available in this mode
+Вбудовані програми працюють лише в деяких режимах DMX (у WASH 243 — H001 і A001). Двічі клацніть прилад і натисніть «Змінити режим». Режим на самому приладі теж має бути таким самим.	Built-in programs work only in some DMX modes (on the WASH 243, H001 and A001). Double-click the fixture and press “Change mode”. The mode set on the fixture itself must match.
+Градієнти	Gradients
+Звук	Sound
+Швидкість	Speed
+Вимкнути пресет	Turn off preset
+Вписати колір, наприклад #FF8000. Діє на вибрані прилади або на всі, якщо нічого не вибрано	Enter a color, for example #FF8000. Applies to the selected fixtures, or to all if nothing is selected
+Потрібно 3 або 6 знаків 0–9 і A–F, наприклад #FF8000	Enter 3 or 6 characters 0–9 and A–F, for example #FF8000
+Перегляд	Preview
+Крива переходу	Fade curve
+Рівно	Linear
+Світло змінюється рівномірно	The light changes evenly
+М'який старт	Soft start
+Спершу повільно, наприкінці швидше	Slow at first, faster toward the end
+М'який кінець	Soft end
+Спершу швидко, наприкінці плавно сповільнюється	Fast at first, slowing down smoothly at the end
+Збережених сцен немає	No saved scenes
+Налаштуйте світло, введіть назву нижче й натисніть «Зберегти».	Set up the lights, enter a name below and press “Save”.
+Вимкнути сцену	Turn off scene
+Увімкнути сцену	Turn on scene
+Назва нової сцени	New scene name
+Збережено	Saved
+Вкажіть назву сцени	Enter a scene name
+Зберегти разом з ефектом	Save together with the effect
+Час переходу, с	Crossfade time, s
+Відкрити з файлу	Open from file
+Перемістити нижче	Move down
+Перемістити вище	Move up
+Приладів: {n}. Shift + клік — додати до вибору	Fixtures: {n}. Shift + click to add to the selection
+Група	Group
+Зберегти вибрані прилади як групу	Save the selected fixtures as a group
+Утримуйте 3 секунди, щоб вийти з режиму оператора	Hold for 3 seconds to exit operator mode
+Для всіх приладів	For all fixtures
+Для вибраних	For selected
+Груп немає — кольори й сцени діють на всі прилади	No groups — colors and scenes apply to all fixtures
+{name} — {key}\nAlt + утримання — спалах цим кольором	{name} — {key}\nAlt + hold to flash this color
+{name}\nAlt + утримання — спалах цим кольором	{name}\nAlt + hold to flash this color
+Зберегти колір вибраного приладу в палітру	Save the selected fixture’s color to the palette
+Виберіть прилад, щоб зберегти його колір	Select a fixture to save its color
+{effect}, {n} прил.	{effect}, {n} fixt.
+Ефект	Effect
+Прилади світять своїм кольором із вкладки «Колір» (або палітрою). З «У такт музиці» яскравість спалахує на кожен удар.	Fixtures show their own color from the “Color” tab (or the palette). With “To the beat”, the brightness flashes on every beat.
+Зсуває прилади один відносно одного: на нулі всі світять однаково, з більшим значенням колір біжить від приладу до приладу.	Offsets fixtures from one another: at zero they all look the same, with a higher value the color runs from fixture to fixture.
+Розкид фази	Phase spread
+Палітра	Palette
+Набір кольорів, з яких складається ефект. Без палітри ефект бере власний колір кожного приладу.	The set of colors the effect is built from. Without a palette, the effect uses each fixture’s own color.
+Клацніть ще раз, щоб прибрати	Click again to remove
+Прибрати з палітри	Remove from palette
+По сегментах	By segment
+Для LED-барів: ефект біжить уздовж сегментів бару, ніби кожен сегмент — окремий прилад.	For LED bars: the effect runs along the bar’s segments as if each segment were a separate fixture.
+Порядок приладів	Fixture order
+Послідовність, у якій ефект проходить по приладах: за адресами DMX або за їхнім місцем на плані сцени.	The order in which the effect moves through fixtures: by DMX address or by their position on the stage plan.
+За адресами	By address
+Зліва направо (за планом)	Left to right (by plan)
+Від центру (за планом)	From center (by plan)
+По колу (за планом)	Around (by plan)
+У такт музиці	To the beat
+Прив'язує ефект до музики: він крокує на кожен удар. Темп береться зі звуку комп'ютера, мікрофона, VirtualDJ або з тапу.	Ties the effect to the music: it steps on every beat. The tempo comes from computer sound, the microphone, VirtualDJ or tapping.
+Спалах яскравості на кожен удар	Brightness flash on every beat
+Темп: темп ще невідомий	Tempo: not known yet
+Темп:	Tempo:
+Тап	Tap
+Натискайте в такт музиці	Tap along with the music
+Джерело ударів	Beat source
+Комп'ютер	Computer
+Мікрофон	Microphone
+Лише тап	Tap only
+Швидкість ефекту береться з темпу	The effect speed follows the tempo
+Запущено	Started
+Запустити на всіх	Start on all
+Запустити на вибраних	Start on selected
+DMX-монітор	DMX monitor
+Відправлено кадрів: {frames}	Frames sent: {frames}
+Повернути	Undo
+{name}\nAlt + утримання — спалах цією сценою	{name}\nAlt + hold to flash this scene

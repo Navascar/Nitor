@@ -1,5 +1,6 @@
 //! Програма: стан інтерфейсу, знімок стану рушія на кадр, вибір приладів і дії.
 
+use nitor_core::t;
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
@@ -437,6 +438,7 @@ impl App {
 
     pub fn refresh(&mut self) {
         self.v = snapshot(&self.core);
+        apply_language(self.v.prefs.language.as_deref());
         nitor_ui::widgets::set_show_keys(!self.v.prefs.hide_keys);
         nitor_ui::widgets::set_show_help(!self.v.prefs.hide_help);
         nitor_ui::anim::set_reduced_motion(self.reduce_motion());
@@ -565,10 +567,10 @@ impl App {
         let segs = items.len() - whole;
         let mut parts = vec![];
         if whole > 0 {
-            parts.push(format!("приладів: {whole}"));
+            parts.push(t!("приладів: {n}", n = whole));
         }
         if segs > 0 {
-            parts.push(format!("сегментів: {segs}"));
+            parts.push(t!("сегментів: {n}", n = segs));
         }
         parts.join(", ")
     }
@@ -674,7 +676,7 @@ impl App {
 
     pub fn set_color(&mut self, values: ColorValues) {
         if self.sel.is_empty() {
-            self.toast("Спершу виберіть прилади", false);
+            self.toast(t!("Спершу виберіть прилади"), false);
             return;
         }
         let ids = self.sel.clone();
@@ -904,12 +906,12 @@ impl App {
         let step = if redo { self.v.redo } else { self.v.undo };
         if self.send(if redo { Command::Redo } else { Command::Undo }) {
             // що саме скасовано чи повторено — назва кроку, а не просто «дію»
-            let label = step.map(Command::undo_label).filter(|l| *l != "дію");
+            let label = step.map(Command::undo_label).filter(|l| *l != "дію" && *l != t!("дію"));
             let text = match (redo, label) {
-                (false, Some(l)) => format!("Скасовано {l}"),
-                (true, Some(l)) => format!("Повторено {l}"),
-                (false, None) => "Дію скасовано".into(),
-                (true, None) => "Дію повторено".into(),
+                (false, Some(l)) => t!("Скасовано {name}", name = l),
+                (true, Some(l)) => t!("Повторено {name}", name = l),
+                (false, None) => t!("Дію скасовано").into(),
+                (true, None) => t!("Дію повторено").into(),
             };
             // повідомлення «… видалено» про скасований крок уже неправдиве
             if !redo {
@@ -957,7 +959,7 @@ impl App {
             model: f.model.clone(),
         };
         let address = self.v.next_free_address() as u16;
-        if self.send(Command::AddFixture { spec, name: format!("{} (копія)", f.name), address, count: 1 }) {
+        if self.send(Command::AddFixture { spec, name: t!("{name} (копія)", name = f.name), address, count: 1 }) {
             if let Some(n) = self.v.show.fixtures.get(before) {
                 let id = n.id.clone();
                 self.select_only(&id);
@@ -1019,15 +1021,15 @@ impl App {
                     self.close_props();
                 }
                 let text = match names.as_slice() {
-                    [one] => format!("Прилад «{one}» видалено"),
-                    _ => format!("Видалено приладів: {}", names.len()),
+                    [one] => t!("Прилад «{name}» видалено", name = one),
+                    _ => t!("Видалено приладів: {n}", n = names.len()),
                 };
                 self.toast_undo(&text, "delete_fixtures");
             }
             Act::CopyColor => {
                 if let Some(c) = self.first_sel_color() {
                     self.color_clipboard = Some(c);
-                    self.toast(&format!("Скопійовано {}", c.0.hex()), true);
+                    self.toast(&t!("Скопійовано {hex}", hex = c.0.hex()), true);
                 }
             }
             Act::PasteColor => {
@@ -1036,10 +1038,10 @@ impl App {
                 }
             }
             Act::SaveColor => match self.first_sel_color().filter(|(c, w)| *c != Rgb::BLACK || *w > 0) {
-                None => self.toast("Спершу виберіть прилад із кольором", false),
+                None => self.toast(t!("Спершу виберіть прилад із кольором"), false),
                 Some((hex, w)) => {
                     if self.send(Command::AddStaticColor { name: String::new(), hex, w }) {
-                        self.toast("Колір збережено в палітру", true);
+                        self.toast(t!("Колір збережено в палітру"), true);
                         self.flash("colorSave");
                     }
                 }
@@ -1047,7 +1049,7 @@ impl App {
             Act::DeleteColor(i) => {
                 let Some(name) = self.v.show.static_colors.get(i).map(|c| c.name.clone()) else { return };
                 if self.send(Command::DeleteStaticColor { index: i }) {
-                    self.toast_undo(&format!("Колір «{name}» видалено з палітри"), "delete_static_color");
+                    self.toast_undo(&t!("Колір «{name}» видалено з палітри", name = name), "delete_static_color");
                 }
             }
             Act::AddPaletteColor => {
@@ -1063,8 +1065,8 @@ impl App {
                 self.send(Command::RecallScene { name, fade });
             }
             Act::AskOverwriteScene(name) => {
-                let t = format!("Перезаписати сцену «{name}» поточними кольорами?");
-                self.ui_dlg = Some(UiDlg::confirm(&t, "", "Перезаписати", false, Act::SaveScene(name)));
+                let t = t!("Перезаписати сцену «{name}» поточними кольорами?", name = name);
+                self.ui_dlg = Some(UiDlg::confirm(&t, "", t!("Перезаписати"), false, Act::SaveScene(name)));
             }
             Act::SaveScene(name) => {
                 if !name.trim().is_empty() {
@@ -1076,17 +1078,17 @@ impl App {
             Act::RevealSceneFile(name) => {
                 let file = self.v.show.scenes.get(&name).and_then(|s| s.file.clone()).unwrap_or_default();
                 if !std::path::Path::new(&file).exists() {
-                    self.toast("Файлу сцени вже немає на цьому місці", false);
+                    self.toast(t!("Файлу сцени вже немає на цьому місці"), false);
                 } else if let Err(e) = crate::winshell::reveal(&file) {
-                    self.toast(&format!("Не вдалося відкрити папку: {e}. Файл сцени: {file}"), false);
+                    self.toast(&t!("Не вдалося відкрити папку: {e}. Файл сцени: {file}", e = e, file = file), false);
                 }
             }
             Act::DeleteScene(name) => {
                 if self.send(Command::DeleteScene { name: name.clone() }) {
-                    self.toast_undo(&format!("Сцену «{name}» видалено"), "delete_scene");
+                    self.toast_undo(&t!("Сцену «{name}» видалено", name = name), "delete_scene");
                 }
             }
-            Act::AskNewScene => self.ui_dlg = Some(UiDlg::prompt("Назва сцени", "", Act::SaveScene(String::new()))),
+            Act::AskNewScene => self.ui_dlg = Some(UiDlg::prompt(t!("Назва сцени"), "", Act::SaveScene(String::new()))),
             Act::OpenSceneFile => self.open_scene_file(),
             Act::OpenAdd => self.open_add(),
             Act::SelectAll => self.sel = self.v.show.fixtures.iter().map(|f| f.id.clone()).collect(),
@@ -1129,13 +1131,13 @@ impl App {
                     self.layout_edit = false;
                 } else {
                     let mut d = UiDlg::confirm(
-                        "Зберегти зміни вигляду?",
-                        "Ширину й порядок стовпців змінено.",
-                        "Зберегти",
+                        t!("Зберегти зміни вигляду?"),
+                        t!("Ширину й порядок стовпців змінено."),
+                        t!("Зберегти"),
                         false,
                         Act::EndLayoutEdit,
                     );
-                    d.alt = Some(("Не зберігати".into(), Act::DiscardLayoutEdit));
+                    d.alt = Some((t!("Не зберігати").into(), Act::DiscardLayoutEdit));
                     self.ui_dlg = Some(d);
                 }
             }
@@ -1152,7 +1154,7 @@ impl App {
             }
             Act::HideHelp => {
                 self.set_prefs(|p| p.hide_help = true);
-                self.toast("Підказки сховано. Повернути їх можна в Налаштуваннях, на вкладці «Загальні»", true);
+                self.toast(t!("Підказки сховано. Повернути їх можна в Налаштуваннях, на вкладці «Загальні»"), true);
             }
             Act::CheckUpdate => self.updater.check(),
             Act::OpenUpdate => self.open_update_dialog(),
@@ -1164,9 +1166,9 @@ impl App {
             Act::ResetKeys => self.save_keys(indexmap::IndexMap::new()),
             Act::AskNewGroup => {
                 if self.sel.is_empty() {
-                    self.toast("Спершу виберіть прилади для групи", false);
+                    self.toast(t!("Спершу виберіть прилади для групи"), false);
                 } else {
-                    self.ui_dlg = Some(UiDlg::prompt("Назва групи", "", Act::SaveGroup(String::new())));
+                    self.ui_dlg = Some(UiDlg::prompt(t!("Назва групи"), "", Act::SaveGroup(String::new())));
                 }
             }
             Act::SaveGroup(name) => {
@@ -1179,7 +1181,7 @@ impl App {
             }
             Act::AskRenameGroup(name) => {
                 self.ui_dlg =
-                    Some(UiDlg::prompt("Нова назва групи", &name, Act::RenameGroup(name.clone(), String::new())));
+                    Some(UiDlg::prompt(t!("Нова назва групи"), &name, Act::RenameGroup(name.clone(), String::new())));
             }
             Act::RenameGroup(old, new) => {
                 let new = new.trim().to_string();
@@ -1196,11 +1198,12 @@ impl App {
                 g.shift_remove(&name);
             }),
             Act::AskOperator => {
-                let mut d = UiDlg::prompt("Увімкнути режим оператора", "", Act::EnterOperator(String::new()));
-                d.text = "Лишаться сцени, кольори палітри, групи й майстер. PIN — від 4 до 8 цифр. \
-                          Без PIN вийти можна, утримуючи кнопку виходу 3 секунди."
-                    .into();
-                d.ok = "Увімкнути".into();
+                let mut d = UiDlg::prompt(t!("Увімкнути режим оператора"), "", Act::EnterOperator(String::new()));
+                d.text = t!(
+                    "Лишаться сцени, кольори палітри, групи й майстер. PIN — від 4 до 8 цифр. Без PIN вийти можна, утримуючи кнопку виходу 3 секунди."
+                )
+                .into();
+                d.ok = t!("Увімкнути").into();
                 self.ui_dlg = Some(d);
             }
             Act::EnterOperator(pin) => {
@@ -1210,9 +1213,9 @@ impl App {
                 }
             }
             Act::AskExitOperator => {
-                let mut d = UiDlg::prompt("Вийти з режиму оператора", "", Act::ExitOperator(String::new()));
-                d.text = "Введіть PIN.".into();
-                d.ok = "Вийти".into();
+                let mut d = UiDlg::prompt(t!("Вийти з режиму оператора"), "", Act::ExitOperator(String::new()));
+                d.text = t!("Введіть PIN.").into();
+                d.ok = t!("Вийти").into();
                 self.ui_dlg = Some(d);
             }
             Act::ExitOperator(pin) => {
@@ -1238,13 +1241,13 @@ impl App {
             scene_file::export(&s.engine, name)
         };
         let Ok(data) = data else {
-            self.toast("Не вдалося підготувати файл сцени: її немає. Збережіть сцену ще раз", false);
+            self.toast(t!("Не вдалося підготувати файл сцени: її немає. Збережіть сцену ще раз"), false);
             return;
         };
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Зберегти сцену у файл")
+            .set_title(t!("Зберегти сцену у файл"))
             .set_file_name(scene_file::file_name(name))
-            .add_filter("Сцена Nitor", &[scene_file::SCENE_EXT])
+            .add_filter(t!("Сцена Nitor"), &[scene_file::SCENE_EXT])
             .save_file()
         else {
             return;
@@ -1253,26 +1256,25 @@ impl App {
         match std::fs::write(&path, text) {
             Ok(()) => {
                 self.send(Command::SetSceneFile { name: name.into(), file: path.display().to_string() });
-                self.toast(&format!("Файл збережено: {}", path.display()), true)
+                self.toast(&t!("Файл збережено: {path}", path = path.display()), true)
             }
-            Err(e) => {
-                self.toast(&format!("Не вдалося зберегти файл: {e}. Виберіть іншу теку, наприклад «Документи»"), false)
-            }
+            Err(e) => self
+                .toast(&t!("Не вдалося зберегти файл: {e}. Виберіть іншу теку, наприклад «Документи»", e = e), false),
         }
     }
 
     fn open_scene_file(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Відкрити сцену з файлу")
-            .add_filter("Сцена Nitor", &[scene_file::SCENE_EXT])
-            .add_filter("Усі файли", &["*"])
+            .set_title(t!("Відкрити сцену з файлу"))
+            .add_filter(t!("Сцена Nitor"), &[scene_file::SCENE_EXT])
+            .add_filter(t!("Усі файли"), &["*"])
             .pick_file()
         else {
             return;
         };
         let data = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
         match data {
-            None => self.toast("Це не файл сцени Nitor", false),
+            None => self.toast(t!("Це не файл сцени Nitor"), false),
             Some(data) => {
                 self.send(Command::ImportScene { data, name: None, file: Some(path.display().to_string()) });
             }
@@ -1302,7 +1304,11 @@ impl App {
                 let gone: Vec<String> =
                     ks.iter().filter(|c| combos.contains(c)).map(|c| crate::hotkeys::key_label(c)).collect();
                 self.toast(
-                    &format!("{} більше не діє для «{}»", gone.join(", "), crate::hotkeys::label_of(&other)),
+                    &t!(
+                        "{keys} більше не діє для «{name}»",
+                        keys = gone.join(", "),
+                        name = crate::hotkeys::label_of(&other)
+                    ),
                     true,
                 );
                 map.insert(other, left);
@@ -1354,11 +1360,11 @@ impl App {
         }
         self.menu = None;
         let text = if self.schedule_active() {
-            "Прожектори згаснуть, розклад не працюватиме, поки Nitor закритий."
+            t!("Прожектори згаснуть, розклад не працюватиме, поки Nitor закритий.")
         } else {
-            "Прожектори згаснуть."
+            t!("Прожектори згаснуть.")
         };
-        self.ui_dlg = Some(UiDlg::confirm("Закрити Nitor?", text, "Закрити", true, Act::Quit));
+        self.ui_dlg = Some(UiDlg::confirm(t!("Закрити Nitor?"), text, t!("Закрити"), true, Act::Quit));
     }
 
     pub fn quit(&mut self, ctx: &Context) {
@@ -1410,6 +1416,12 @@ pub fn cap(s: &str) -> String {
 }
 
 /// Колір тексту на кольоровій кнопці — той, що дає більший контраст (WCAG).
+/// Мова інтерфейсу: вибрана в налаштуваннях (`prefs.language`), інакше мова Windows.
+pub fn apply_language(code: Option<&str>) {
+    use nitor_core::i18n::{Lang, set_lang};
+    set_lang(code.and_then(Lang::from_code).unwrap_or_else(crate::winshell::system_language));
+}
+
 pub fn readable_text(c: Rgb) -> egui::Color32 {
     let lin = |v: u8| {
         let v = v as f64 / 255.0;

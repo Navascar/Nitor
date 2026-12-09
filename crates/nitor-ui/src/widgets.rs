@@ -8,6 +8,7 @@ use egui::{
 
 use crate::icons;
 use crate::theme::*;
+use nitor_core::t;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Kind {
@@ -623,7 +624,7 @@ impl Shown {
         match self {
             Shown::Raw => "",
             Shown::Pct => "%",
-            Shown::Hz => " Гц",
+            Shown::Hz => t!(" Гц"),
         }
     }
 
@@ -722,8 +723,8 @@ pub fn value_box_sized(
             ui.painter().text(pos2(right - unit_w, rect.center().y), Align2::RIGHT_CENTER, &num, font(size), TEXT);
         }
         let text = format!("{num}{unit}");
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{text}, ввести значення")));
-        let resp = resp.on_hover_cursor(CursorIcon::Text).on_hover_text("Клікніть, щоб ввести значення");
+        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t!("{text}, ввести значення", text = text)));
+        let resp = resp.on_hover_cursor(CursorIcon::Text).on_hover_text(t!("Клікніть, щоб ввести значення"));
         if resp.clicked() {
             ui.data_mut(|d| d.insert_temp(edit_id, num));
         }
@@ -1083,7 +1084,7 @@ fn stepper(ui: &mut Ui, value: &mut f64, min: f64, max: f64, step: f64, decimals
         let a = if can { 1.0 } else { 0.35 };
         icons::image(icon, 16.0, TEXT.gamma_multiply(a))
             .paint_at(ui, Rect::from_center_size(br.center(), vec2(16.0, 16.0)));
-        let name = if d < 0.0 { "Зменшити" } else { "Збільшити" };
+        let name = if d < 0.0 { t!("Зменшити") } else { t!("Збільшити") };
         resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, can, name));
         if resp.clicked() {
             let p = 10f64.powi(decimals as i32);
@@ -1352,7 +1353,6 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(egui::pos2(60.0, 16.0))], 0.0);
         frame(vec![wheel(1.0)], 0.1);
         frame(vec![wheel(-2.0)], 0.2);
-        drop(frame);
         // 5 % від 255 — крок 13: угору на клацання, униз на два
         assert_eq!(v, 87.0);
     }

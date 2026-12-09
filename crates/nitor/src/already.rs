@@ -5,6 +5,7 @@
 //! Вікно має сталий розмір і не змінює його після появи (див. `splash.rs`).
 
 use egui::{Align, Layout, RichText, Sense, Stroke, vec2};
+use nitor_core::t;
 
 use crate::winshell;
 use nitor_ui::theme::*;
@@ -73,12 +74,13 @@ impl eframe::App for Already {
                             ui.label(RichText::new("Nitor").font(bold(FS_LG)));
                         });
                         ui.add_space(S4);
-                        ui.label(RichText::new("Nitor уже відкрито").font(bold(FS_XL)));
+                        ui.label(RichText::new(t!("Nitor уже відкрито")).font(bold(FS_XL)));
                         ui.add_space(S2);
                         ui.label(
                             RichText::new(
-                                "Друга копія не запускається, щоб дві програми не керували світлом одночасно. \
-                                 Перейдіть до вже відкритого вікна.",
+                                t!(
+                                    "Друга копія не запускається, щоб дві програми не керували світлом одночасно. Перейдіть до вже відкритого вікна."
+                                ),
                             )
                             .size(FS_SM)
                             .color(MUTED),
@@ -93,8 +95,8 @@ impl eframe::App for Already {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(S5 as i8, S3 as i8)).show(ui, |ui| {
                     ui.allocate_ui_with_layout(vec2(w - 48.0, CONTROL_H), Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        show = btn("Перейти до Nitor").kind(Kind::Primary).key(Some("Enter".into())).show(ui).clicked();
-                        close = btn("Закрити").key(Some("Esc".into())).show(ui).clicked();
+                        show = btn(t!("Перейти до Nitor")).kind(Kind::Primary).key(Some("Enter".into())).show(ui).clicked();
+                        close = btn(t!("Закрити")).key(Some("Esc".into())).show(ui).clicked();
                     });
                 });
             },

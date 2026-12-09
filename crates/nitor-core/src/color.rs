@@ -1,5 +1,6 @@
 //! Кольори: RGB із записом `#rrggbb` і перетворення HSV → RGB.
 
+use crate::t;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{Result, bail};
@@ -14,12 +15,12 @@ impl Rgb {
     pub fn from_hex(s: &str) -> Result<Rgb> {
         let h = s.trim_start_matches('#');
         if h.len() != 6 || !h.is_ascii() {
-            bail!("некоректний колір {s:?}");
+            bail!("{}", t!("некоректний колір {s}", s = format!("{s:?}")));
         }
         let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16);
         match (p(0), p(2), p(4)) {
             (Ok(r), Ok(g), Ok(b)) => Ok(Rgb(r, g, b)),
-            _ => bail!("некоректний колір {s:?}"),
+            _ => bail!("{}", t!("некоректний колір {s}", s = format!("{s:?}"))),
         }
     }
 
@@ -40,7 +41,7 @@ impl Rgb {
             })
             .collect();
         let h = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h };
-        Rgb::from_hex(&h).map_err(|_| crate::err!("некоректний колір {s:?}"))
+        Rgb::from_hex(&h).map_err(|_| crate::err!("{}", t!("некоректний колір {s}", s = format!("{s:?}"))))
     }
 
     pub fn hex(self) -> String {

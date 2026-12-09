@@ -1,6 +1,7 @@
 //! Удари зі звуку для «у такт музиці»: звук самого комп'ютера (loopback) або мікрофон.
 //! Захоплення — WASAPI, лише Windows; на інших системах звук недоступний (лишається тап).
 
+use nitor_core::t;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -29,7 +30,7 @@ impl Audio {
             }
         });
         if spawned.is_err() {
-            *error.lock().unwrap() = "не вдалося запустити потік звуку".into();
+            *error.lock().unwrap() = t!("не вдалося запустити потік звуку").into();
         }
         log::info!("Звук для ударів: {source:?}");
         Audio { source, stop, error }
@@ -97,5 +98,5 @@ fn run(core: &Core, source: AudioSource, stop: &AtomicBool) -> Result<(), String
 fn run(core: &Core, _source: AudioSource, _stop: &AtomicBool) -> Result<(), String> {
     let _ = feed; // викликається лише у Windows
     let _ = core;
-    Err("звук доступний лише у Windows, користуйтеся тапом".into())
+    Err(t!("звук доступний лише у Windows, користуйтеся тапом").into())
 }

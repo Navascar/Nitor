@@ -1,6 +1,7 @@
 //! Сервер OS2L для VirtualDJ: VirtualDJ знаходить його в мережі (mDNS, `_os2l._tcp`) і шле удари та кнопки.
 //! Удар — у темп «у такт музиці», натиснута кнопка з назвою сцени — виклик сцени.
 
+use nitor_core::t;
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -21,7 +22,7 @@ pub struct Server {
 impl Server {
     pub fn start(core: Core, port: u16) -> Result<Server, String> {
         let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AddrInUse => "зайнятий іншою програмою — виберіть інший".to_string(),
+            std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
             _ => nitor_core::error::io_text(&e),
         })?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;

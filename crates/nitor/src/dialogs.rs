@@ -4,9 +4,10 @@
 use egui::{Align, Align2, Color32, Id, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use nitor_core::engine::{ColorValues, ProfileSpec};
 use nitor_core::fixtures::{Model, segment_count};
+use nitor_core::i18n::Lang;
 use nitor_core::library::{self, LibModel, Mode};
 use nitor_core::outputs::{self, OutputConfig};
-use nitor_core::{Command, DMX_CHANNELS};
+use nitor_core::{Command, DMX_CHANNELS, t};
 
 use crate::app::{Act, App, cap};
 use crate::hotkeys::{self, Entry};
@@ -85,7 +86,8 @@ fn page(t: Tab) -> Tab {
 
 /// Назва розділу з «?», що підказує про розділ.
 fn title_help(ui: &mut Ui, tab: Tab) {
-    let (_, title, help, _) = TABS.iter().find(|t| t.0 == tab).copied().unwrap_or(TABS[0]);
+    let tabs = tabs();
+    let (_, title, help, _) = tabs.iter().find(|t| t.0 == tab).copied().unwrap_or(tabs[0]);
     ui.spacing_mut().item_spacing.x = S2;
     ui.label(RichText::new(title).font(bold(FS_LG)));
     widgets::help(ui, help);
@@ -94,7 +96,8 @@ fn title_help(ui: &mut Ui, tab: Tab) {
 /// Чи підходить вкладка під пошук: назва, пояснення, ключові слова (для клавіш — ще й назви дій).
 fn tab_matches(tab: Tab, q: &str) -> bool {
     let q = q.trim().to_lowercase();
-    let Some((_, title, help, words)) = TABS.iter().find(|t| t.0 == tab) else { return false };
+    let tabs = tabs();
+    let Some((_, title, help, words)) = tabs.iter().find(|t| t.0 == tab) else { return false };
     q.is_empty()
         || [*title, *help, *words].iter().any(|t| t.to_lowercase().contains(&q))
         || tab == Tab::Keys
@@ -125,80 +128,106 @@ fn tab_icon(tab: Tab) -> &'static str {
 const SIDE_W: f32 = 240.0;
 
 /// Вкладки налаштувань: назва, пояснення для новачка (знак питання біля назви) і слова для пошуку.
-const TABS: [(Tab, &str, &str, &str); 12] = [
-    (
-        Tab::General,
-        "Загальні",
-        "Загальна поведінка програми: що показувати у вікні (гарячі клавіші на кнопках, знаки «?», DMX-монітор) і чи запускати Nitor разом із Windows.",
-        "підказки клавіші кнопки пояснення автозапуск windows запуск dmx-монітор монітор",
-    ),
-    (
-        Tab::Output,
-        "DMX-вихід",
-        "Через що Nitor передає світло прожекторам: USB-адаптер DMX, мережа (Art-Net, sACN) або «Симулятор» для роботи без обладнання. Без вибраного виходу прилади не світять.",
-        "інтерфейс пристрій usb udmx enttec open dmx порт com art-net sacn ip адреса всесвіт симулятор",
-    ),
-    (
-        Tab::Patch,
-        "Патч приладів",
-        "Таблиця всіх приладів з їхніми адресами DMX. Потрібна, щоб звірити адреси з налаштуваннями на самих прожекторах і знайти прилади, адреси яких перетинаються.",
-        "прилади адреса канали перетин порядок назва профіль",
-    ),
-    (
-        Tab::Library,
-        "Бібліотека приладів",
-        "Вбудований каталог понад тисячі моделей прожекторів, працює без інтернету. Завдяки йому Nitor знає, який канал приладу за що відповідає.",
-        "моделі виробник режим каналів ofl qlc пошук",
-    ),
-    (
-        Tab::Profiles,
-        "Профілі",
-        "Власні описи каналів для прожекторів, яких немає в бібліотеці (канали: r g b w a uv dim strobe, zero, full). Профіль каже Nitor, який канал приладу за що відповідає.",
-        "канали власний профіль red green blue dimmer",
-    ),
-    (
-        Tab::Keys,
-        "Гарячі клавіші",
-        "Клавіші, якими керують світлом без миші: Blackout, спалах, сцени, кольори тощо. Тут їх можна переназначити під себе (Ctrl, Shift, Alt).",
-        "клавіатура поєднання ctrl shift alt blackout спалах тап",
-    ),
-    (
-        Tab::Midi,
-        "MIDI",
-        "Керування світлом з MIDI-контролера: кнопки й повзунки пульта прив'язуються до дій Nitor. Для Akai APC mini mk2 є готовий профіль.",
-        "контролер пульт кнопки повзунки навчити прив'язка",
-    ),
-    (
-        Tab::Os2l,
-        "VirtualDJ",
-        "Зв'язок з VirtualDJ: діджей-програма передає Nitor удари музики для ефектів «у такт музиці» і може вмикати сцени своїми кнопками.",
-        "os2l dj музика такт темп bpm",
-    ),
-    (
-        Tab::Remote,
-        "Пульт з телефона",
-        "Керування світлом з телефона чи планшета в тій самій мережі Wi-Fi, через браузер, без встановлення програм. Вхід захищено PIN режиму оператора.",
-        "телефон планшет wi-fi мережа браузер qr pin віддалено",
-    ),
-    (
-        Tab::Schedule,
-        "Розклад",
-        "Автоматичне світло за часом: сцена, «Очистити» чи Blackout у певну годину або на сході й заході сонця, у вибрані дні. Працює, поки Nitor відкритий, навіть згорнутий.",
-        "час таймер схід захід сонця автоматично",
-    ),
-    (
-        Tab::Access,
-        "Доступність",
-        "Розмір тексту, кнопок і повзунків (від 75 до 200 %) — щоб програмою було зручно користуватися на будь-якому екрані.",
-        "масштаб розмір шрифт крупніше дрібніше збільшити зменшити екран дисплей зір",
-    ),
-    (
-        Tab::About,
-        "Про програму",
-        "Версія програми та її оновлення (перевіряються під час запуску і щогодини). Тут же — журнал nitor.log з теки %LOCALAPPDATA%\\Nitor, якщо щось не працює.",
-        "версія оновлення журнал",
-    ),
-];
+fn tabs() -> [(Tab, &'static str, &'static str, &'static str); 12] {
+    [
+        (
+            Tab::General,
+            t!("Загальні"),
+            t!(
+                "Загальна поведінка програми: що показувати у вікні (гарячі клавіші на кнопках, знаки «?», DMX-монітор) і чи запускати Nitor разом із Windows."
+            ),
+            t!("підказки клавіші кнопки пояснення автозапуск windows запуск dmx-монітор монітор"),
+        ),
+        (
+            Tab::Output,
+            t!("DMX-вихід"),
+            t!(
+                "Через що Nitor передає світло прожекторам: USB-адаптер DMX, мережа (Art-Net, sACN) або «Симулятор» для роботи без обладнання. Без вибраного виходу прилади не світять."
+            ),
+            t!("інтерфейс пристрій usb udmx enttec open dmx порт com art-net sacn ip адреса всесвіт симулятор"),
+        ),
+        (
+            Tab::Patch,
+            t!("Патч приладів"),
+            t!(
+                "Таблиця всіх приладів з їхніми адресами DMX. Потрібна, щоб звірити адреси з налаштуваннями на самих прожекторах і знайти прилади, адреси яких перетинаються."
+            ),
+            t!("прилади адреса канали перетин порядок назва профіль"),
+        ),
+        (
+            Tab::Library,
+            t!("Бібліотека приладів"),
+            t!(
+                "Вбудований каталог понад тисячі моделей прожекторів, працює без інтернету. Завдяки йому Nitor знає, який канал приладу за що відповідає."
+            ),
+            t!("моделі виробник режим каналів ofl qlc пошук"),
+        ),
+        (
+            Tab::Profiles,
+            t!("Профілі"),
+            t!(
+                "Власні описи каналів для прожекторів, яких немає в бібліотеці (канали: r g b w a uv dim strobe, zero, full). Профіль каже Nitor, який канал приладу за що відповідає."
+            ),
+            t!("канали власний профіль red green blue dimmer"),
+        ),
+        (
+            Tab::Keys,
+            t!("Гарячі клавіші"),
+            t!(
+                "Клавіші, якими керують світлом без миші: Blackout, спалах, сцени, кольори тощо. Тут їх можна переназначити під себе (Ctrl, Shift, Alt)."
+            ),
+            t!("клавіатура поєднання ctrl shift alt blackout спалах тап"),
+        ),
+        (
+            Tab::Midi,
+            "MIDI",
+            t!(
+                "Керування світлом з MIDI-контролера: кнопки й повзунки пульта прив'язуються до дій Nitor. Для Akai APC mini mk2 є готовий профіль."
+            ),
+            t!("контролер пульт кнопки повзунки навчити прив'язка"),
+        ),
+        (
+            Tab::Os2l,
+            "VirtualDJ",
+            t!(
+                "Зв'язок з VirtualDJ: діджей-програма передає Nitor удари музики для ефектів «у такт музиці» і може вмикати сцени своїми кнопками."
+            ),
+            t!("os2l dj музика такт темп bpm"),
+        ),
+        (
+            Tab::Remote,
+            t!("Пульт з телефона"),
+            t!(
+                "Керування світлом з телефона чи планшета в тій самій мережі Wi-Fi, через браузер, без встановлення програм. Вхід захищено PIN режиму оператора."
+            ),
+            t!("телефон планшет wi-fi мережа браузер qr pin віддалено"),
+        ),
+        (
+            Tab::Schedule,
+            t!("Розклад"),
+            t!(
+                "Автоматичне світло за часом: сцена, «Очистити» чи Blackout у певну годину або на сході й заході сонця, у вибрані дні. Працює, поки Nitor відкритий, навіть згорнутий."
+            ),
+            t!("час таймер схід захід сонця автоматично"),
+        ),
+        (
+            Tab::Access,
+            t!("Доступність"),
+            t!(
+                "Розмір тексту, кнопок і повзунків (від 75 до 200 %) — щоб програмою було зручно користуватися на будь-якому екрані."
+            ),
+            t!("масштаб розмір шрифт крупніше дрібніше збільшити зменшити екран дисплей зір"),
+        ),
+        (
+            Tab::About,
+            t!("Про програму"),
+            t!(
+                "Версія програми та її оновлення (перевіряються під час запуску і щогодини). Тут же — журнал nitor.log з теки %LOCALAPPDATA%\\Nitor, якщо щось не працює."
+            ),
+            t!("версія оновлення журнал"),
+        ),
+    ]
+}
 
 pub enum ModesFor {
     Add,
@@ -245,7 +274,7 @@ impl UiDlg {
             text: text.into(),
             input: None,
             ok: ok.into(),
-            cancel: Some("Скасувати".into()),
+            cancel: Some(t!("Скасувати").into()),
             alt: None,
             danger,
             on_ok,
@@ -254,25 +283,27 @@ impl UiDlg {
     }
 
     pub fn prompt(title: &str, value: &str, on_ok: Act) -> UiDlg {
-        UiDlg { input: Some(value.into()), ..UiDlg::confirm(title, "", "Зберегти", false, on_ok) }
+        UiDlg { input: Some(value.into()), ..UiDlg::confirm(title, "", t!("Зберегти"), false, on_ok) }
     }
 }
 
-const TEST_ROLES: [(&str, &str); 13] = [
-    ("r", "Червоний"),
-    ("g", "Зелений"),
-    ("b", "Синій"),
-    ("w", "Білий"),
-    ("a", "Бурштин"),
-    ("uv", "УФ"),
-    ("dim", "Диммер"),
-    ("strobe", "Строб"),
-    ("macro", "Програма"),
-    ("speed", "Швидкість програми"),
-    ("zero", "Не використовується"),
-    ("full", "Завжди 255"),
-    ("fixed", "Фіксоване значення"),
-];
+fn test_roles() -> [(&'static str, &'static str); 13] {
+    [
+        ("r", t!("Червоний")),
+        ("g", t!("Зелений")),
+        ("b", t!("Синій")),
+        ("w", t!("Білий")),
+        ("a", t!("Бурштин")),
+        ("uv", t!("УФ")),
+        ("dim", t!("Диммер")),
+        ("strobe", t!("Строб")),
+        ("macro", t!("Програма")),
+        ("speed", t!("Швидкість програми")),
+        ("zero", t!("Не використовується")),
+        ("full", t!("Завжди 255")),
+        ("fixed", t!("Фіксоване значення")),
+    ]
+}
 
 fn dialog_frame(width: f32) -> egui::Frame {
     let _ = width;
@@ -289,7 +320,7 @@ fn dialog_head(ui: &mut Ui, title: &str) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).font(bold(FS_LG)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            close = icon_btn("x").kind(Kind::Ghost).tip("Закрити").show(ui).clicked();
+            close = icon_btn("x").kind(Kind::Ghost).tip(t!("Закрити")).show(ui).clicked();
         });
     });
     ui.add_space(S4 - S2);
@@ -330,7 +361,11 @@ fn focus_on_open(ui: &Ui, r: &egui::Response, key: &str, len: usize) {
 
 /// «Режим: …» без повтору кількості каналів, якщо вона вже є в назві режиму.
 fn mode_text(mode: &str, n: usize) -> String {
-    if mode.contains("кан.") { format!("Режим: {mode}") } else { format!("Режим: {mode}, {n} кан.") }
+    if mode.contains("кан.") {
+        t!("Режим: {mode}", mode = mode)
+    } else {
+        t!("Режим: {mode}, {n} кан.", mode = mode, n = n)
+    }
 }
 
 pub fn model_label(m: &Model) -> String {
@@ -380,7 +415,7 @@ impl App {
         self.udmx_devices = outputs::find_udmx_devices();
         if notify {
             let n = self.udmx_devices.len();
-            self.toast(&if n > 0 { format!("Знайдено uDMX: {n}") } else { "uDMX не знайдено".into() }, true);
+            self.toast(&if n > 0 { t!("Знайдено uDMX: {n}", n = n) } else { t!("uDMX не знайдено").into() }, true);
         }
     }
 
@@ -558,19 +593,23 @@ impl App {
         let mut later = false;
         let close = modal(ctx, "upd-dlg", 560.0, |ui| {
             later |= dialog_head(ui, &format!("Nitor {}", u.latest));
-            ui.label(widgets::muted(format!("Встановлено: {}  →  нова версія: {}", u.current, u.latest)));
-            notes_box(ui, if u.notes.is_empty() { "Опис змін відсутній." } else { &u.notes });
+            ui.label(widgets::muted(t!(
+                "Встановлено: {current}  →  нова версія: {latest}",
+                current = u.current,
+                latest = u.latest
+            )));
+            notes_box(ui, if u.notes.is_empty() { t!("Опис змін відсутній.") } else { &u.notes });
             if let Some(b) = &u.blocked {
-                widgets::alert(ui, widgets::Tone::Warn, "Автооновлення недоступне", &cap(b), None);
+                widgets::alert(ui, widgets::Tone::Warn, t!("Автооновлення недоступне"), &cap(b), None);
                 ui.add_space(S2);
             }
             ui.horizontal(|ui| {
-                install = btn("Встановити оновлення")
+                install = btn(t!("Встановити оновлення"))
                     .primary()
                     .enabled(u.blocked.is_none() && u.available)
                     .show(ui)
                     .clicked();
-                later |= btn("Пізніше").key(Some("Esc".into())).show(ui).clicked();
+                later |= btn(t!("Пізніше")).key(Some("Esc".into())).show(ui).clicked();
             });
         });
         if install {
@@ -602,17 +641,17 @@ impl App {
                         ui.add_space(S5);
                         ui.horizontal(|ui| {
                             ui.add_space(S2 + S3); // на одній лінії з назвами вкладок
-                            ui.label(RichText::new("Налаштування").font(bold(FS_LG)));
+                            ui.label(RichText::new(t!("Налаштування")).font(bold(FS_LG)));
                         });
                         ui.add_space(S3);
                         let mut go = None;
                         ui.horizontal(|ui| {
                             ui.add_space(S2);
-                            let r = widgets::search(ui, &mut st.q, "Пошук", SIDE_W - 2.0 * S2);
+                            let r = widgets::search(ui, &mut st.q, t!("Пошук"), SIDE_W - 2.0 * S2);
                             focus_on_open(ui, &r, "settings", st.q.chars().count());
                             // Enter — перейти до першої знайденої вкладки
                             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                go = TABS.iter().map(|t| t.0).find(|t| tab_matches(*t, &st.q));
+                                go = tabs().iter().map(|t| t.0).find(|t| tab_matches(*t, &st.q));
                             }
                         });
                         ui.add_space(S3);
@@ -622,7 +661,7 @@ impl App {
                         let pill = ui.painter().add(egui::Shape::Noop);
                         let pill_id = Id::new("settings-tab-pill");
                         let mut pill_shown = false;
-                        for (tab, label, _, _) in TABS {
+                        for (tab, label, _, _) in tabs() {
                             if !tab_matches(tab, &st.q) {
                                 continue;
                             }
@@ -676,7 +715,7 @@ impl App {
                         if !found {
                             ui.horizontal(|ui| {
                                 ui.add_space(S2 + S3);
-                                ui.label(widgets::muted("Нічого не знайдено"));
+                                ui.label(widgets::muted(t!("Нічого не знайдено")));
                             });
                         }
                         // бібліотека більша за налаштування — окреме вікно поверх них, а вкладка не змінюється
@@ -716,7 +755,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 title_help(ui, pg);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    close |= icon_btn("x").kind(Kind::Ghost).tip("Закрити").show(ui).clicked();
+                                    close |= icon_btn("x").kind(Kind::Ghost).tip(t!("Закрити")).show(ui).clicked();
                                 });
                             });
                             ui.add_space(S3);
@@ -790,38 +829,46 @@ impl App {
     }
 
     fn tab_general(&mut self, ui: &mut Ui) {
+        widgets::field_label(ui, t!("Мова"));
+        let mut lang = nitor_core::i18n::lang();
+        let opts: Vec<_> = Lang::ALL.into_iter().map(|l| (l, l.name().to_string())).collect();
+        if widgets::select(ui, "language", &mut lang, &opts, 240.0) {
+            self.set_prefs(|p| p.language = Some(lang.code().into()));
+        }
+        ui.add_space(S4);
         let mut keys = !self.v.prefs.hide_keys;
-        if widgets::switch(ui, &mut keys, "Показувати підказки клавіш на кнопках").changed()
+        if widgets::switch(ui, &mut keys, t!("Показувати підказки клавіш на кнопках")).changed()
         {
             self.set_prefs(|p| p.hide_keys = !keys);
         }
-        ui.label(widgets::muted(
-            "Біля назви кнопки видно клавішу, якою її можна натиснути, наприклад «B» для Blackout.",
-        ));
+        ui.label(widgets::muted(t!(
+            "Біля назви кнопки видно клавішу, якою її можна натиснути, наприклад «B» для Blackout."
+        )));
         ui.add_space(S3);
         let mut help = !self.v.prefs.hide_help;
-        if widgets::switch(ui, &mut help, "Показувати підказки").changed() {
+        if widgets::switch(ui, &mut help, t!("Показувати підказки")).changed() {
             self.set_prefs(|p| p.hide_help = !help);
         }
-        ui.label(widgets::muted("Якщо навести мишу на знак питання, з'явиться коротке пояснення."));
+        ui.label(widgets::muted(t!("Якщо навести мишу на знак питання, з'явиться коротке пояснення.")));
         ui.add_space(S3);
         let mut mon = !self.v.prefs.hide_monitor;
-        if widgets::switch(ui, &mut mon, "Показувати DMX-монітор унизу вікна").changed() {
+        if widgets::switch(ui, &mut mon, t!("Показувати DMX-монітор унизу вікна")).changed()
+        {
             self.set_prefs(|p| p.hide_monitor = !mon);
         }
-        ui.label(widgets::muted("Монітор лише показує, що йде на прожектори; без нього світло працює так само."));
+        ui.label(widgets::muted(t!("Монітор лише показує, що йде на прожектори; без нього світло працює так само.")));
         ui.add_space(S3);
         let mut auto = *self.autostart.get_or_insert_with(crate::winshell::autostart);
-        if widgets::switch(ui, &mut auto, "Запускати Nitor разом із Windows").changed() {
+        if widgets::switch(ui, &mut auto, t!("Запускати Nitor разом із Windows")).changed() {
             match crate::winshell::set_autostart(auto) {
                 Ok(()) => self.autostart = Some(auto),
-                Err(e) => self.toast(&format!("Не вдалося змінити автозапуск: {e}"), false),
+                Err(e) => self.toast(&t!("Не вдалося змінити автозапуск: {e}", e = e), false),
             }
         }
     }
 
     fn tab_access(&mut self, ui: &mut Ui) {
-        widgets::field_label(ui, "Масштаб інтерфейсу");
+        widgets::field_label(ui, t!("Масштаб інтерфейсу"));
         // повзунок 0–100: посередині 100 %, ліворуч до 50 %, праворуч до 200 %
         let to_pos = |z: f32| if z < 1.0 { (z - 0.5) * 100.0 } else { 50.0 + (z - 1.0) * 50.0 };
         let to_zoom = |p: f32| {
@@ -837,7 +884,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S2;
             ui.allocate_ui_with_layout(vec2(w, CONTROL_H), Layout::left_to_right(Align::Center), |ui| {
-                let r = widgets::slider_ticked(ui, "Масштаб інтерфейсу", &mut pos, 0.0, 100.0, ACCENT, w);
+                let r = widgets::slider_ticked(ui, t!("Масштаб інтерфейсу"), &mut pos, 0.0, 100.0, ACCENT, w);
                 if r.dragged() {
                     ui.data_mut(|d| d.insert_temp(drag_id, pos));
                 } else {
@@ -850,7 +897,13 @@ impl App {
             let shown = if ui.data(|d| d.get_temp::<f32>(drag_id)).is_some() { to_zoom(pos) } else { zoom };
             ui.label(RichText::new(format!("{:.0}\u{a0}%", shown * 100.0)).size(FS_MD));
             let std = (zoom - 1.0).abs() < 0.001;
-            if btn("Скинути").small().icon("refresh").enabled(!std).tip("Стандартний масштаб 100 %").show(ui).clicked()
+            if btn(t!("Скинути"))
+                .small()
+                .icon("refresh")
+                .enabled(!std)
+                .tip(t!("Стандартний масштаб 100 %"))
+                .show(ui)
+                .clicked()
             {
                 apply = Some(0.0);
             }
@@ -860,22 +913,22 @@ impl App {
         }
         ui.add_space(S2);
         ui.label(widgets::muted(
-            "Посередині — стандартний масштаб 100 %. Праворуч усе більше, ліворуч — менше. Зміна діє, щойно відпустите повзунок.",
+            t!("Посередині — стандартний масштаб 100 %. Праворуч усе більше, ліворуч — менше. Зміна діє, щойно відпустите повзунок."),
         ));
         ui.add_space(S5);
-        widgets::field_label(ui, "Рух в інтерфейсі");
+        widgets::field_label(ui, t!("Рух в інтерфейсі"));
         let mut on = self.reduce_motion();
-        if widgets::switch(ui, &mut on, "Зменшити рух").changed() {
+        if widgets::switch(ui, &mut on, t!("Зменшити рух")).changed() {
             self.set_prefs(|p| p.reduce_motion = Some(on));
         }
-        ui.label(widgets::muted(
-            "Кнопки, вкладки й меню не ковзають і не збільшуються; кольори й підсвітка змінюються одразу, без руху.",
-        ));
+        ui.label(widgets::muted(t!(
+            "Кнопки, вкладки й меню не ковзають і не збільшуються; кольори й підсвітка змінюються одразу, без руху."
+        )));
     }
 
     fn tab_output(&mut self, ui: &mut Ui, st: &mut SettingsState) {
         let w = ui.available_width();
-        widgets::field_label(ui, "Інтерфейс");
+        widgets::field_label(ui, t!("Інтерфейс"));
         let opts: Vec<(String, String)> =
             outputs::OUTPUT_KINDS.iter().map(|k| (k.to_string(), outputs::kind_label(k).to_string())).collect();
         if widgets::select(ui, "outType", &mut st.out_kind, &opts, w) {
@@ -887,7 +940,7 @@ impl App {
         ui.add_space(S3 - S2);
         match st.out_kind.as_str() {
             "udmx" => {
-                widgets::field_label(ui, "Пристрій");
+                widgets::field_label(ui, t!("Пристрій"));
                 ui.horizontal(|ui| {
                     let mut opts: Vec<(usize, String)> = self
                         .udmx_devices
@@ -899,26 +952,26 @@ impl App {
                         })
                         .collect();
                     if opts.is_empty() {
-                        opts.push((0, "uDMX не знайдено".into()));
+                        opts.push((0, t!("uDMX не знайдено").into()));
                     }
                     if widgets::select(ui, "udmxIndex", &mut st.udmx_index, &opts, w - 100.0) {
                         st.touched = true;
                     }
-                    if btn("Знайти").min_width(90.0).show(ui).clicked() {
+                    if btn(t!("Знайти")).min_width(90.0).show(ui).clicked() {
                         self.find_udmx(true);
                     }
                 });
                 self.winusb_block(ui);
             }
             "enttec_pro" | "open_dmx" => {
-                widgets::field_label(ui, "Послідовний порт");
+                widgets::field_label(ui, t!("Послідовний порт"));
                 ui.horizontal(|ui| {
-                    let r = widgets::input(ui, &mut st.port, "/dev/ttyUSB0 або COM3", w - 200.0);
+                    let r = widgets::input(ui, &mut st.port, t!("/dev/ttyUSB0 або COM3"), w - 200.0);
                     if r.changed() {
                         st.touched = true;
                     }
                     let ports = self.ports.clone();
-                    egui::ComboBox::from_id_salt("portList").selected_text("Порти").width(90.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("portList").selected_text(t!("Порти")).width(90.0).show_ui(ui, |ui| {
                         for p in &ports {
                             if ui
                                 .selectable_label(st.port == p.device, format!("{} — {}", p.device, p.description))
@@ -929,14 +982,14 @@ impl App {
                             }
                         }
                     });
-                    if btn("Оновити").show(ui).clicked() {
+                    if btn(t!("Оновити|список")).show(ui).clicked() {
                         self.ports = outputs::list_serial_ports();
                         let n = self.ports.len();
                         self.toast(
                             &if n > 0 {
-                                format!("Знайдено портів: {n}")
+                                t!("Знайдено портів: {n}", n = n)
                             } else {
-                                "Послідовні порти не знайдено".into()
+                                t!("Послідовні порти не знайдено").into()
                             },
                             true,
                         );
@@ -944,13 +997,13 @@ impl App {
                 });
             }
             "artnet" | "sacn" => {
-                widgets::field_label(ui, "IP-адреса вузла");
-                if widgets::input(ui, &mut st.host, "Напр. 192.168.1.50; порожньо — усім у мережі", w).changed()
+                widgets::field_label(ui, t!("IP-адреса вузла"));
+                if widgets::input(ui, &mut st.host, t!("Напр. 192.168.1.50; порожньо — усім у мережі"), w).changed()
                 {
                     st.touched = true;
                 }
                 ui.add_space(S3 - S2);
-                widgets::field_label(ui, "Всесвіт");
+                widgets::field_label(ui, t!("Всесвіт"));
                 // Art-Net адресує 0..32767 всесвітів, sACN — 1..63999
                 let (min, max) = if st.out_kind == "sacn" { (1, 63999) } else { (0, 32767) };
                 if widgets::number(ui, &mut st.universe, min, max, w).changed() {
@@ -964,9 +1017,9 @@ impl App {
             ui.spacing_mut().item_spacing.x = S3;
             let flash = self.flashing("outApply");
             let b = if flash {
-                btn("Застосовано").icon("check").kind(Kind::Done)
+                btn(t!("Застосовано")).icon("check").kind(Kind::Done)
             } else {
-                btn("Застосувати").primary()
+                btn(t!("Застосувати")).primary()
             };
             if b.show(ui).clicked() {
                 let cfg = match st.out_kind.as_str() {
@@ -993,19 +1046,19 @@ impl App {
         // назва помилки виходу — лише тут; на головному екрані кнопка виходу просто блимає червоним
         if !self.v.output.ok {
             ui.add_space(S3);
-            let text = format!(
-                "{}. Перевірте кабель і вибраний пристрій, потім натисніть «Застосувати».",
-                cap(&self.v.output.status).trim_end_matches('.')
+            let text = t!(
+                "{status}. Перевірте кабель і вибраний пристрій, потім натисніть «Застосувати».",
+                status = cap(&self.v.output.status).trim_end_matches('.')
             );
-            widgets::alert(ui, widgets::Tone::Danger, "DMX-вихід не працює", &text, None);
+            widgets::alert(ui, widgets::Tone::Danger, t!("DMX-вихід не працює"), &text, None);
         }
         ui.add_space(S4);
         let mut dev = self.v.prefs.output_device;
-        if widgets::switch(ui, &mut dev, "Показувати назву пристрою біля назви програми").changed()
+        if widgets::switch(ui, &mut dev, t!("Показувати назву пристрою біля назви програми")).changed()
         {
             self.set_prefs(|p| p.output_device = dev);
         }
-        ui.label(widgets::muted("Без цього вгорі видно лише тип інтерфейсу, наприклад «uDMX»."));
+        ui.label(widgets::muted(t!("Без цього вгорі видно лише тип інтерфейсу, наприклад «uDMX».")));
     }
 
     fn tab_patch(&mut self, ui: &mut Ui, st: &mut SettingsState) {
@@ -1020,12 +1073,13 @@ impl App {
             widgets::empty_state(
                 ui,
                 "bulb",
-                "Приладів ще немає",
-                "Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки.",
+                t!("Приладів ще немає"),
+                t!("Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки."),
             );
         } else {
             ui.horizontal(|ui| {
-                for (i, h) in ["Назва", "Адреса", "Профіль", "Канали", ""].iter().enumerate() {
+                for (i, h) in [t!("Назва"), t!("Адреса"), t!("Профіль"), t!("Канали"), ""].iter().enumerate()
+                {
                     let cw = if i == 3 { chs_w } else { cols[i] };
                     let (r, _) = ui.allocate_exact_size(vec2(cw, 20.0), Sense::hover());
                     ui.painter().text(r.left_center(), Align2::LEFT_CENTER, *h, font(FS_SM), MUTED);
@@ -1042,7 +1096,7 @@ impl App {
             ui.add_space(S1);
             ui.horizontal(|ui| {
                 let name = st.patch_names.entry(f.id.clone()).or_insert_with(|| f.name.clone());
-                let r = widgets::input(ui, name, "Назва приладу", cols[0]);
+                let r = widgets::input(ui, name, t!("Назва приладу"), cols[0]);
                 if r.lost_focus() && *name != f.name {
                     acts.push(Command::UpdateFixture {
                         id: f.id.clone(),
@@ -1080,13 +1134,13 @@ impl App {
                 let g = ui.fonts(|fo| fo.layout_job(job));
                 ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, MUTED);
                 ui.spacing_mut().item_spacing.x = S1;
-                if icon_btn("arrowUp").small().tip("Вище").show(ui).clicked() {
+                if icon_btn("arrowUp").small().tip(t!("Вище")).show(ui).clicked() {
                     acts.push(Command::MoveFixture { id: f.id.clone(), delta: -1 });
                 }
-                if icon_btn("arrowDown").small().tip("Нижче").show(ui).clicked() {
+                if icon_btn("arrowDown").small().tip(t!("Нижче")).show(ui).clicked() {
                     acts.push(Command::MoveFixture { id: f.id.clone(), delta: 1 });
                 }
-                if icon_btn("trash").small().tip("Видалити прилад").show(ui).clicked() {
+                if icon_btn("trash").small().tip(t!("Видалити прилад")).show(ui).clicked() {
                     self.act(ui.ctx(), Act::DeleteFixtures { ids: vec![f.id.clone()], close_props: false });
                 }
             });
@@ -1105,10 +1159,10 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(", ");
             ui.add_space(S2);
-            ui.label(RichText::new(format!("Перетин адрес: {text}")).size(FS_SM).color(WARN));
+            ui.label(RichText::new(t!("Перетин адрес: {text}", text = text)).size(FS_SM).color(WARN));
         }
         ui.add_space(S3);
-        let add = |ui: &mut Ui| btn("Додати прилад").icon("plus").primary().show(ui).clicked();
+        let add = |ui: &mut Ui| btn(t!("Додати прилад")).icon("plus").primary().show(ui).clicked();
         let add = if fixtures.is_empty() { ui.vertical_centered(add).inner } else { add(ui) };
         if add {
             self.open_add();
@@ -1149,10 +1203,10 @@ impl App {
                 ui.label(RichText::new(p).font(bold(FS_MD)));
                 let chs = self.v.show.profiles.get(p).map(|c| c.join(", ")).unwrap_or_default();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_btn("trash").small().tip("Видалити профіль").show(ui).clicked() {
+                    if icon_btn("trash").small().tip(t!("Видалити профіль")).show(ui).clicked() {
                         self.send(Command::DeleteProfile { name: p.clone() });
                     }
-                    if btn("Змінити").small().show(ui).clicked() {
+                    if btn(t!("Змінити")).small().show(ui).clicked() {
                         st.prof_name = p.clone();
                         st.prof_channels = chs.clone();
                     }
@@ -1163,15 +1217,15 @@ impl App {
             });
         }
         ui.add_space(S4);
-        ui.label(RichText::new("Новий / змінити профіль").font(bold(FS_MD)));
+        ui.label(RichText::new(t!("Новий / змінити профіль")).font(bold(FS_MD)));
         ui.add_space(S2);
-        widgets::field_label(ui, "Назва");
-        widgets::input(ui, &mut st.prof_name, "Мій PAR 7 кан.", w);
+        widgets::field_label(ui, t!("Назва"));
+        widgets::input(ui, &mut st.prof_name, t!("Мій PAR 7 кан."), w);
         ui.add_space(S3 - S2);
-        widgets::field_label(ui, "Канали через кому");
+        widgets::field_label(ui, t!("Канали через кому"));
         widgets::input(ui, &mut st.prof_channels, "dim, r, g, b, w, strobe, zero", w);
         ui.add_space(S3 - S2);
-        if btn("Зберегти профіль").primary().show(ui).clicked() {
+        if btn(t!("Зберегти профіль")).primary().show(ui).clicked() {
             let channels: Vec<String> = st
                 .prof_channels
                 .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
@@ -1185,11 +1239,11 @@ impl App {
     fn tab_schedule(&mut self, ui: &mut Ui) {
         use nitor_core::schedule::{At, CITIES, Event, Place, all_days, minute_of};
         // місце для сходу й заходу сонця
-        widgets::field_label(ui, "Місто для сходу й заходу сонця");
+        widgets::field_label(ui, t!("Місто для сходу й заходу сонця"));
         let custom = "Свої координати".to_string();
-        let mut opts: Vec<(String, String)> = vec![(String::new(), "Не вибрано".into())];
+        let mut opts: Vec<(String, String)> = vec![(String::new(), t!("Не вибрано").into())];
         opts.extend(CITIES.iter().map(|c| (c.0.to_string(), c.0.to_string())));
-        opts.push((custom.clone(), custom.clone()));
+        opts.push((custom.clone(), t!("Свої координати").into()));
         let cur = self.v.place.clone();
         let mut name = cur.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         if widgets::select(ui, "place", &mut name, &opts, 320.0) {
@@ -1199,9 +1253,9 @@ impl App {
         }
         if let Some(mut p) = cur.clone().filter(|p| p.name == custom) {
             ui.horizontal(|ui| {
-                ui.label(widgets::muted("Широта"));
+                ui.label(widgets::muted(t!("Широта")));
                 let a = widgets::number_f(ui, &mut p.lat, -90.0, 90.0, 0.01, 2, 120.0).changed();
-                ui.label(widgets::muted("Довгота"));
+                ui.label(widgets::muted(t!("Довгота")));
                 let b = widgets::number_f(ui, &mut p.lon, -180.0, 180.0, 0.01, 2, 120.0).changed();
                 if a || b {
                     self.send(Command::SetPlace(Some(p)));
@@ -1223,7 +1277,7 @@ impl App {
                 )
             };
             if let (Some(r), Some(s)) = (at(At::Sunrise), at(At::Sunset)) {
-                ui.label(widgets::muted(format!("Сьогодні схід о {}, захід о {}", hm(r), hm(s))));
+                ui.label(widgets::muted(t!("Сьогодні схід о {rise}, захід о {set}", rise = hm(r), set = hm(s))));
             }
         }
         ui.add_space(S4);
@@ -1232,16 +1286,16 @@ impl App {
         let mut changed = false;
         let mut remove = None;
         let mut actions: Vec<(String, String)> =
-            vec![("blackout".into(), "Blackout".into()), ("clear".into(), "Очистити".into())];
-        actions.extend(self.v.show.scenes.keys().map(|n| (format!("scene:{n}"), format!("Сцена «{n}»"))));
+            vec![("blackout".into(), "Blackout".into()), ("clear".into(), t!("Очистити").into())];
+        actions.extend(self.v.show.scenes.keys().map(|n| (format!("scene:{n}"), t!("Сцена «{n}»", n = n))));
         for (i, e) in ev.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = S2;
-                changed |= widgets::switch(ui, &mut e.on, "").on_hover_text("Подія увімкнена").changed();
+                changed |= widgets::switch(ui, &mut e.on, "").on_hover_text(t!("Подія увімкнена")).changed();
                 let whens = [
-                    (At::Time, "О часі".to_string()),
-                    (At::Sunrise, "На сході сонця".to_string()),
-                    (At::Sunset, "На заході сонця".to_string()),
+                    (At::Time, t!("О часі").to_string()),
+                    (At::Sunrise, t!("На сході сонця").to_string()),
+                    (At::Sunset, t!("На заході сонця").to_string()),
                 ];
                 let was = e.at;
                 if widgets::select(ui, ("at", i), &mut e.at, &whens, 150.0) {
@@ -1263,16 +1317,18 @@ impl App {
                     } else {
                         let mut m = e.minutes as i64;
                         if widgets::number(ui, &mut m, -720, 720, 96.0)
-                            .on_hover_text("Зсув у хвилинах: мінус — раніше")
+                            .on_hover_text(t!("Зсув у хвилинах: мінус — раніше"))
                             .changed()
                         {
                             e.minutes = m as i32;
                             changed = true;
                         }
-                        ui.label(widgets::muted("хв"));
+                        ui.label(widgets::muted(t!("хв")));
                     }
                 });
-                for (d, label) in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"].iter().enumerate() {
+                for (d, label) in
+                    [t!("Пн"), t!("Вт"), t!("Ср"), t!("Чт"), t!("Пт"), t!("Сб"), t!("Нд")].iter().enumerate()
+                {
                     let on = e.days & (1 << d) != 0;
                     let kind = if on { Kind::Toggled } else { Kind::Normal };
                     if btn(*label).small().min_width(36.0).kind(kind).show(ui).clicked() {
@@ -1282,13 +1338,13 @@ impl App {
                 }
                 let mut a = e.action.clone();
                 if !actions.iter().any(|o| o.0 == a) {
-                    actions.push((a.clone(), format!("Сцени «{}» вже немає", a.trim_start_matches("scene:"))));
+                    actions.push((a.clone(), t!("Сцени «{name}» вже немає", name = a.trim_start_matches("scene:"))));
                 }
                 if widgets::select(ui, ("act", i), &mut a, &actions, 150.0) {
                     e.action = a;
                     changed = true;
                 }
-                if icon_btn("trash").small().tip("Видалити подію").show(ui).clicked() {
+                if icon_btn("trash").small().tip(t!("Видалити подію")).show(ui).clicked() {
                     remove = Some(i);
                 }
             });
@@ -1304,13 +1360,13 @@ impl App {
                 widgets::empty_state(
                     ui,
                     "clock",
-                    "Подій ще немає",
-                    "Сцена, «Очистити» чи Blackout у певний час або на сході й заході сонця, у вибрані дні.",
+                    t!("Подій ще немає"),
+                    t!("Сцена, «Очистити» чи Blackout у певний час або на сході й заході сонця, у вибрані дні."),
                 );
                 ui.add_space(S3);
-                ui.vertical_centered(|ui| btn("Додати подію").icon("plus").primary().show(ui).clicked()).inner
+                ui.vertical_centered(|ui| btn(t!("Додати подію")).icon("plus").primary().show(ui).clicked()).inner
             } else {
-                btn("Додати подію").small().icon("plus").show(ui).clicked()
+                btn(t!("Додати подію")).small().icon("plus").show(ui).clicked()
             }
         };
         if add(ui) {
@@ -1329,8 +1385,10 @@ impl App {
         if let Some(r) = done {
             self.winusb = None;
             match r {
-                Ok(()) => self.toast("Драйвер WinUSB встановлено", true),
-                Err(e) => self.toast(&format!("Драйвер не встановлено: {e}. Його можна поставити через Zadig."), false),
+                Ok(()) => self.toast(t!("Драйвер WinUSB встановлено"), true),
+                Err(e) => {
+                    self.toast(&t!("Драйвер не встановлено: {e}. Його можна поставити через Zadig.", e = e), false)
+                }
             }
             self.find_udmx(false);
         }
@@ -1340,13 +1398,21 @@ impl App {
         ui.add_space(S3);
         if self.winusb.is_some() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
-            widgets::alert(ui, widgets::Tone::Info, "Встановлюю драйвер…", "Дозвольте зміни у вікні Windows.", None);
+            widgets::alert(
+                ui,
+                widgets::Tone::Info,
+                t!("Встановлюю драйвер…"),
+                t!("Дозвольте зміни у вікні Windows."),
+                None,
+            );
         } else if widgets::alert(
             ui,
             widgets::Tone::Warn,
-            "uDMX потрібен драйвер WinUSB",
-            "Адаптер підключено, але Windows поставила для нього інший драйвер. Nitor може встановити WinUSB сам — Windows спитає дозвіл адміністратора.",
-            Some("Встановити драйвер"),
+            t!("uDMX потрібен драйвер WinUSB"),
+            t!(
+                "Адаптер підключено, але Windows поставила для нього інший драйвер. Nitor може встановити WinUSB сам — Windows спитає дозвіл адміністратора."
+            ),
+            Some(t!("Встановити драйвер")),
         ) {
             let (tx, rx) = std::sync::mpsc::channel();
             let ctx = ui.ctx().clone();
@@ -1364,10 +1430,12 @@ impl App {
             let go = widgets::alert(
                 ui,
                 widgets::Tone::Warn,
-                "Спершу задайте PIN",
-                "Пульт відкривається лише за PIN. PIN задають разом із режимом оператора: налаштування закриються, \
-                 і з'явиться вікно для PIN.",
-                Some("Задати PIN"),
+                t!("Спершу задайте PIN"),
+                t!(
+                    "Пульт відкривається лише за PIN. PIN задають разом із режимом оператора: налаштування закриються, \
+                 і з'явиться вікно для PIN."
+                ),
+                Some(t!("Задати PIN")),
             );
             if go {
                 self.act(ui.ctx(), Act::AskOperator);
@@ -1377,9 +1445,9 @@ impl App {
         let mut on = self.v.remote.is_some();
         let mut port = self.v.remote.unwrap_or(crate::remote::PORT) as i64;
         ui.horizontal(|ui| {
-            let a = widgets::switch(ui, &mut on, "Пульт з телефона").changed();
+            let a = widgets::switch(ui, &mut on, t!("Пульт з телефона")).changed();
             ui.add_space(S3);
-            ui.label(widgets::muted("Порт"));
+            ui.label(widgets::muted(t!("Порт")));
             ui.add_space(S1);
             let b = widgets::number(ui, &mut port, 1024, 65535, 80.0).changed();
             if a || (b && on) {
@@ -1388,28 +1456,30 @@ impl App {
         });
         ui.add_space(S3);
         if let Some((p, e)) = &self.remote_error {
-            let t = format!(
-                "Порт {p}: {e}. Вкажіть інший порт, наприклад {}, і ввімкніть пульт знову.",
-                p.saturating_add(1)
+            let t = t!(
+                "Порт {p}: {e}. Вкажіть інший порт, наприклад {next}, і ввімкніть пульт знову.",
+                p = p,
+                e = e,
+                next = p.saturating_add(1)
             );
             ui.label(RichText::new(t).size(FS_SM).color(DANGER));
             return false;
         }
         let Some(srv) = &self.remote else { return false };
         let Some(ip) = crate::remote::lan_ip() else {
-            ui.label(widgets::muted(
-                "Комп'ютер не підключено до мережі. Підключіть його до тієї самої Wi-Fi, що й телефон.",
-            ));
+            ui.label(widgets::muted(t!(
+                "Комп'ютер не підключено до мережі. Підключіть його до тієї самої Wi-Fi, що й телефон."
+            )));
             return false;
         };
         let url = format!("http://{ip}:{}/", srv.port);
-        ui.label(RichText::new("Відкрийте на телефоні:").size(FS_MD));
+        ui.label(RichText::new(t!("Відкрийте на телефоні:")).size(FS_MD));
         // адреса — звичайним текстом (синій лише для дій), поруч кнопка копіювання
         ui.horizontal(|ui| {
             ui.label(RichText::new(&url).font(bold(FS_LG)));
-            if icon_btn("copy").small().tip("Копіювати адресу").show(ui).clicked() {
+            if icon_btn("copy").small().tip(t!("Копіювати адресу")).show(ui).clicked() {
                 ui.ctx().copy_text(url.clone());
-                self.toast("Адресу скопійовано", true);
+                self.toast(t!("Адресу скопійовано"), true);
             }
         });
         ui.add_space(S3);
@@ -1438,9 +1508,9 @@ impl App {
         let mut on = self.v.os2l.is_some();
         let mut port = self.v.os2l.unwrap_or(nitor_core::os2l::PORT) as i64;
         ui.horizontal(|ui| {
-            let a = widgets::switch(ui, &mut on, "Приймати з VirtualDJ").changed();
+            let a = widgets::switch(ui, &mut on, t!("Приймати з VirtualDJ")).changed();
             ui.add_space(S3);
-            ui.label(widgets::muted("Порт"));
+            ui.label(widgets::muted(t!("Порт")));
             ui.add_space(S1);
             let b = widgets::number(ui, &mut port, 1024, 65535, 80.0).changed();
             if a || (b && on) {
@@ -1448,32 +1518,32 @@ impl App {
             }
         });
         if let Some((p, e)) = &self.os2l_error {
-            ui.label(widgets::muted(format!("Порт {p}: {e}")));
+            ui.label(widgets::muted(t!("Порт {p}: {e}", p = p, e = e)));
         } else if self.os2l.is_some() {
-            ui.label(widgets::muted("Чекаю на VirtualDJ"));
+            ui.label(widgets::muted(t!("Чекаю на VirtualDJ")));
         }
     }
 
     fn tab_midi(&mut self, ui: &mut Ui) {
-        ui.label(widgets::muted("Натисніть «Навчити» біля дії, а потім кнопку чи повзунок на контролері."));
+        ui.label(widgets::muted(t!("Натисніть «Навчити» біля дії, а потім кнопку чи повзунок на контролері.")));
         ui.add_space(S3 - S2);
         let status = if !self.midi_error.is_empty() {
-            format!("Контролер: {}", self.midi_error)
+            t!("Контролер: {error}", error = self.midi_error)
         } else if let Some(m) = &self.midi {
             if m.names.is_empty() {
-                "Контролерів не знайдено".into()
+                t!("Контролерів не знайдено").into()
             } else {
-                format!("Підключено: {}", m.names.join(", "))
+                t!("Підключено: {names}", names = m.names.join(", "))
             }
         } else {
-            "Контролер не підключено".into()
+            t!("Контролер не підключено").into()
         };
         ui.label(RichText::new(status).size(FS_MD));
         ui.add_space(S2);
         ui.horizontal_wrapped(|ui| {
-            if btn("Профіль APC mini mk2")
+            if btn(t!("Профіль APC mini mk2"))
                 .small()
-                .tip("Пади — кольори палітри, сцени й групи; кнопки праворуч — Blackout, «Очистити», «Спалах», тап; повзунки — швидкість і майстер")
+                .tip(t!("Пади — кольори палітри, сцени й групи; кнопки праворуч — Blackout, «Очистити», «Спалах», тап; повзунки — швидкість і майстер"))
                 .show(ui)
                 .clicked()
             {
@@ -1482,11 +1552,11 @@ impl App {
                 let p = nitor_core::midi::apc_mini_mk2(self.v.show.static_colors.len(), &scenes, &groups);
                 self.set_midi(p);
             }
-            if btn("Перепідключити").small().icon("refresh").show(ui).clicked() {
+            if btn(t!("Перепідключити")).small().icon("refresh").show(ui).clicked() {
                 self.midi_error.clear();
                 self.midi_connect(ui.ctx());
             }
-            if !self.v.midi.is_empty() && btn("Прибрати все").small().kind(Kind::Ghost).show(ui).clicked() {
+            if !self.v.midi.is_empty() && btn(t!("Прибрати все")).small().kind(Kind::Ghost).show(ui).clicked() {
                 self.midi_learn = None;
                 self.set_midi(vec![]);
             }
@@ -1495,16 +1565,16 @@ impl App {
         // групи й порядок — як у «Гарячих клавішах»
         let light = [
             ("blackout", "Blackout"),
-            ("flash", "Спалах — поки кнопку тримають"),
-            ("tap", "Тап темпу"),
-            ("clear", "Очистити кольори"),
-            ("master", "Майстер (повзунок)"),
-            ("speed", "Швидкість ефекту (повзунок)"),
+            ("flash", t!("Спалах — поки кнопку тримають")),
+            ("tap", t!("Тап темпу")),
+            ("clear", t!("Очистити кольори")),
+            ("master", t!("Майстер (повзунок)")),
+            ("speed", t!("Швидкість ефекту (повзунок)")),
         ];
         let mut groups: Vec<(&str, Vec<(String, String)>)> =
-            vec![("Світло", light.iter().map(|(i, l)| (i.to_string(), l.to_string())).collect())];
+            vec![(t!("Світло"), light.iter().map(|(i, l)| (i.to_string(), l.to_string())).collect())];
         groups.push((
-            "Кольори палітри",
+            t!("Кольори палітри"),
             self.v
                 .show
                 .static_colors
@@ -1513,8 +1583,8 @@ impl App {
                 .map(|(i, c)| (format!("static{}", i + 1), c.name.clone()))
                 .collect(),
         ));
-        groups.push(("Сцени", self.v.show.scenes.keys().map(|n| (format!("scene:{n}"), n.clone())).collect()));
-        groups.push(("Групи", self.v.show.groups.keys().map(|n| (format!("group:{n}"), n.clone())).collect()));
+        groups.push((t!("Сцени"), self.v.show.scenes.keys().map(|n| (format!("scene:{n}"), n.clone())).collect()));
+        groups.push((t!("Групи"), self.v.show.groups.keys().map(|n| (format!("group:{n}"), n.clone())).collect()));
         for (g, rows) in groups.iter().filter(|g| !g.1.is_empty()) {
             ui.add_space(S2);
             ui.label(widgets::muted(*g));
@@ -1542,7 +1612,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = S1;
                 ui.add_space(S1);
                 if bound.is_some() {
-                    if btn("Прибрати").small().kind(Kind::Ghost).min_width(84.0).show(ui).clicked() {
+                    if btn(t!("Прибрати")).small().kind(Kind::Ghost).min_width(84.0).show(ui).clicked() {
                         let m = self.v.midi.iter().filter(|b| b.action != id).cloned().collect();
                         self.set_midi(m);
                     }
@@ -1550,24 +1620,28 @@ impl App {
                     ui.allocate_exact_size(vec2(84.0, CONTROL_H_SM), Sense::hover());
                 }
                 let learning = self.midi_learn.as_deref() == Some(id);
-                if btn(if learning { "Скасувати" } else { "Навчити" }).small().min_width(84.0).show(ui).clicked()
+                if btn(if learning { t!("Скасувати") } else { t!("Навчити") })
+                    .small()
+                    .min_width(84.0)
+                    .show(ui)
+                    .clicked()
                 {
                     self.midi_learn = if learning { None } else { Some(id.to_string()) };
                 }
                 ui.add_space(S2);
                 if learning {
-                    ui.label(RichText::new("Натисніть кнопку на контролері…").size(FS_SM).color(ACCENT));
+                    ui.label(RichText::new(t!("Натисніть кнопку на контролері…")).size(FS_SM).color(ACCENT));
                 } else {
-                    ui.label(widgets::muted(bound.unwrap_or_else(|| "Не призначено".into())));
+                    ui.label(widgets::muted(bound.unwrap_or_else(|| t!("Не призначено").into())));
                 }
             });
         });
     }
 
     fn tab_keys(&mut self, ui: &mut Ui, st: &mut SettingsState) {
-        ui.label(widgets::muted(
-            "Натисніть «Змінити» і потім потрібну клавішу або поєднання з Ctrl, Shift чи Alt. Esc — скасувати.",
-        ));
+        ui.label(widgets::muted(t!(
+            "Натисніть «Змінити» і потім потрібну клавішу або поєднання з Ctrl, Shift чи Alt. Esc — скасувати."
+        )));
         ui.add_space(S3 - S2);
         // вибір клавіші
         if let Some(id) = st.capturing.clone() {
@@ -1589,7 +1663,7 @@ impl App {
                 st.capturing = None;
             } else if let Some(c) = got {
                 if c == "Tab" || c == "Shift+Tab" {
-                    self.toast("Tab потрібен для переходу між елементами", true);
+                    self.toast(t!("Tab потрібен для переходу між елементами"), true);
                 } else {
                     st.capturing = None;
                     self.assign_keys(&id, vec![c], false);
@@ -1599,7 +1673,8 @@ impl App {
         let custom = self.v.hotkeys.clone();
         // пошук за назвою дії; якщо шукали саму вкладку («клавіші») — показуємо все
         let q = st.q.trim().to_lowercase();
-        let (_, title, help, words) = TABS.iter().find(|t| t.0 == Tab::Keys).copied().unwrap_or(TABS[0]);
+        let tabs = tabs();
+        let (_, title, help, words) = tabs.iter().find(|t| t.0 == Tab::Keys).copied().unwrap_or(tabs[0]);
         let all = q.is_empty() || [title, help, words].iter().any(|t| t.to_lowercase().contains(&q));
         let mut groups: Vec<(&str, Vec<Entry>)> = vec![];
         for e in hotkeys::table() {
@@ -1632,12 +1707,12 @@ impl App {
             );
         }
         ui.add_space(S3);
-        if btn("Відновити стандартні").icon("reset").show(ui).clicked() && !self.v.hotkeys.is_empty()
+        if btn(t!("Відновити стандартні")).icon("reset").show(ui).clicked() && !self.v.hotkeys.is_empty()
         {
             self.ui_dlg = Some(UiDlg::confirm(
-                "Підтвердження",
-                "Повернути стандартні гарячі клавіші для всіх дій?",
-                "Відновити",
+                t!("Підтвердження"),
+                t!("Повернути стандартні гарячі клавіші для всіх дій?"),
+                t!("Відновити"),
                 false,
                 Act::ResetKeys,
             ));
@@ -1663,7 +1738,7 @@ impl App {
             ui.add_space(S2);
             ui.label(RichText::new(label).size(FS_MD));
             if changed {
-                ui.label(widgets::muted("змінено"));
+                ui.label(widgets::muted(t!("змінено")));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = S1;
@@ -1673,7 +1748,7 @@ impl App {
                     if icon_btn("reset")
                         .small()
                         .kind(Kind::Ghost)
-                        .tip("Повернути стандартну клавішу")
+                        .tip(t!("Повернути стандартну клавішу"))
                         .show(ui)
                         .clicked()
                     {
@@ -1683,11 +1758,11 @@ impl App {
                     ui.allocate_exact_size(vec2(CONTROL_H_SM, CONTROL_H_SM), Sense::hover());
                 }
                 if !keys.is_empty() {
-                    if btn("Прибрати")
+                    if btn(t!("Прибрати"))
                         .small()
                         .kind(Kind::Ghost)
                         .min_width(84.0)
-                        .tip("Залишити дію без клавіші")
+                        .tip(t!("Залишити дію без клавіші"))
                         .show(ui)
                         .clicked()
                     {
@@ -1697,15 +1772,19 @@ impl App {
                     ui.allocate_exact_size(vec2(84.0, CONTROL_H_SM), Sense::hover());
                 }
                 let capturing = st.capturing.as_deref() == Some(id);
-                if btn(if capturing { "Скасувати" } else { "Змінити" }).small().min_width(84.0).show(ui).clicked()
+                if btn(if capturing { t!("Скасувати") } else { t!("Змінити") })
+                    .small()
+                    .min_width(84.0)
+                    .show(ui)
+                    .clicked()
                 {
                     st.capturing = if capturing { None } else { Some(id.to_string()) };
                 }
                 ui.add_space(S2);
                 if capturing {
-                    ui.label(RichText::new("Натисніть клавішу…").size(FS_SM).color(ACCENT));
+                    ui.label(RichText::new(t!("Натисніть клавішу…")).size(FS_SM).color(ACCENT));
                 } else if keys.is_empty() {
-                    ui.label(widgets::muted("Не призначено"));
+                    ui.label(widgets::muted(t!("Не призначено")));
                 } else {
                     for k in keys.iter().rev() {
                         kbd(ui, &hotkeys::key_label(k));
@@ -1727,7 +1806,7 @@ impl App {
             );
             ui.vertical(|ui| {
                 ui.label(RichText::new(format!("Nitor v{}", u.current)).font(bold(FS_MD)));
-                ui.label(widgets::muted("Керування RGB-прожекторами."));
+                ui.label(widgets::muted(t!("Керування RGB-прожекторами.")));
             });
         });
         ui.add_space(S4);
@@ -1735,9 +1814,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S3;
             let label = if u.available {
-                format!("Оновити до {}", u.latest)
+                t!("Оновити до {version}", version = u.latest)
             } else {
-                "Перевірити оновлення".into()
+                t!("Перевірити оновлення").into()
             };
             let checking = u.status == crate::update::Status::Checking;
             let b = btn(label).icon(if u.available { "download" } else { "refresh" }).busy(checking || busy);
@@ -1750,15 +1829,15 @@ impl App {
                 }
             }
             let status = if u.status == crate::update::Status::Checking {
-                "Перевірка…".to_string()
+                t!("Перевірка…").to_string()
             } else if busy {
                 u.progress.clone()
             } else if !u.error.is_empty() {
                 u.error.clone()
             } else if u.available {
-                format!("Доступна версія {}", u.latest)
+                t!("Доступна версія {version}", version = u.latest)
             } else if !u.latest.is_empty() {
-                "Встановлено останню версію".into()
+                t!("Встановлено останню версію").into()
             } else {
                 String::new()
             };
@@ -1782,7 +1861,7 @@ impl App {
         let mut close = false;
         let mut submit = false;
         let esc = modal(ctx, "add-dlg", 560.0, |ui| {
-            close |= dialog_head(ui, "Новий прилад");
+            close |= dialog_head(ui, t!("Новий прилад"));
             let w = ui.available_width();
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = S3;
@@ -1796,14 +1875,14 @@ impl App {
                         });
                     }
                     None => {
-                        ui.label(widgets::muted("Модель не вибрано"));
+                        ui.label(widgets::muted(t!("Модель не вибрано")));
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if btn("Вибрати з бібліотеки").icon("grid").show(ui).clicked() {
+                    if btn(t!("Вибрати з бібліотеки")).icon("grid").show(ui).clicked() {
                         self.lib = Some(LibState::new(false));
                     }
-                    if a.device.is_some() && btn("Скинути").show(ui).clicked() {
+                    if a.device.is_some() && btn(t!("Скинути")).show(ui).clicked() {
                         a.device = None;
                         if a.name_auto {
                             a.name.clear();
@@ -1813,7 +1892,7 @@ impl App {
             });
             ui.add_space(S3 - S2);
             if a.device.is_none() {
-                widgets::field_label(ui, "Стандартний профіль");
+                widgets::field_label(ui, t!("Стандартний профіль"));
                 let opts: Vec<(String, String)> = self.v.menu_profiles.iter().map(|p| (p.clone(), p.clone())).collect();
                 widgets::select(ui, "addProfile", &mut a.profile, &opts, w);
                 ui.add_space(S3 - S2);
@@ -1824,10 +1903,16 @@ impl App {
             let start = a.address.max(1);
             let last = start + ch.len() as i64 * count - 1;
             // факти — окремими рядками, а не ланцюжком через крапки
-            let segs = if n > 1 { format!(", {n} сегм.") } else { String::new() };
-            let mut info = format!("Займе адреси {start}–{last}: {} кан.{segs}", ch.len());
+            let segs = if n > 1 { t!(", {n} сегм.", n = n) } else { String::new() };
+            let mut info = t!(
+                "Займе адреси {start}–{last}: {count} кан.{segs}",
+                start = start,
+                last = last,
+                count = ch.len(),
+                segs = segs
+            );
             if last > DMX_CHANNELS as i64 {
-                info += ", за межами 512";
+                info += t!(", за межами 512");
             }
             ui.label(widgets::muted(info));
             ui.label(RichText::new(ch.join(" ")).font(mono(FS_SM)).color(MUTED));
@@ -1837,26 +1922,26 @@ impl App {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = S3;
                 ui.vertical(|ui| {
-                    widgets::field_label(ui, "Назва");
-                    let r = widgets::input(ui, &mut a.name, "Прожектор", cw * 2.0);
+                    widgets::field_label(ui, t!("Назва"));
+                    let r = widgets::input(ui, &mut a.name, t!("Прожектор"), cw * 2.0);
                     focus_on_open(ui, &r, "add", a.name.chars().count());
                     if r.changed() {
                         a.name_auto = false;
                     }
                 });
                 ui.vertical(|ui| {
-                    widgets::field_label(ui, "Стартова адреса");
+                    widgets::field_label(ui, t!("Стартова адреса"));
                     widgets::number(ui, &mut a.address, 1, 512, cw);
                 });
                 ui.vertical(|ui| {
-                    widgets::field_label(ui, "Кількість");
+                    widgets::field_label(ui, t!("Кількість"));
                     widgets::number(ui, &mut a.count, 1, 64, cw);
                 });
             });
             ui.add_space(S3);
             ui.horizontal(|ui| {
-                submit |= btn("Додати").primary().show(ui).clicked();
-                close |= btn("Скасувати").key(Some("Esc".into())).show(ui).clicked();
+                submit |= btn(t!("Додати")).primary().show(ui).clicked();
+                close |= btn(t!("Скасувати")).key(Some("Esc".into())).show(ui).clicked();
             });
         });
         let esc = esc && self.lib.is_none() && self.modes.is_none();
@@ -1917,7 +2002,7 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(side);
                 ui.spacing_mut().item_spacing.y = 2.0;
-                for (key, label) in library::SECTIONS {
+                for (key, label) in library::sections() {
                     let n =
                         if key.is_empty() { all } else { counts.iter().find(|(k, _)| *k == key).map_or(0, |x| x.1) };
                     let on = st.kind == key;
@@ -1967,7 +2052,7 @@ impl App {
             });
             ui.vertical(|ui| {
                 let mw = ui.available_width();
-                let r = widgets::search(ui, &mut st.q, "Пошук за виробником або моделлю", mw);
+                let r = widgets::search(ui, &mut st.q, t!("Пошук за виробником або моделлю"), mw);
                 if r.changed() {
                     st.shown = 60;
                 }
@@ -1992,9 +2077,9 @@ impl App {
                             ui.vertical_centered(|ui| {
                                 ui.label(
                                     RichText::new(if st.kind == "recent" && st.q.is_empty() {
-                                        "Тут з'являться прилади, які ви додавали з бібліотеки."
+                                        t!("Тут з'являться прилади, які ви додавали з бібліотеки.")
                                     } else {
-                                        "Нічого не знайдено"
+                                        t!("Нічого не знайдено")
                                     })
                                     .color(MUTED),
                                 );
@@ -2021,7 +2106,7 @@ impl App {
                         if more {
                             ui.add_space(S3);
                             ui.vertical_centered(|ui| {
-                                if btn("Показати ще").show(ui).clicked() {
+                                if btn(t!("Показати ще")).show(ui).clicked() {
                                     st.shown += 60;
                                 }
                             });
@@ -2048,7 +2133,7 @@ impl App {
                 ui.set_height(h - 2.0 * S5);
                 // відкрито з налаштувань — повернутися до них кнопкою або Esc (налаштування лишаються під вікном)
                 if over_settings {
-                    if btn("Налаштування")
+                    if btn(t!("Налаштування"))
                         .icon("arrowLeft")
                         .small()
                         .kind(Kind::Ghost)
@@ -2060,7 +2145,7 @@ impl App {
                     }
                     ui.add_space(S2);
                 }
-                close |= dialog_head(ui, "Бібліотека приладів");
+                close |= dialog_head(ui, t!("Бібліотека приладів"));
                 pick = self.library_body(ui, &mut st, 260.0);
             });
         nitor_ui::anim::pop_in(ctx, modal.response.layer_id, modal.response.rect.center(), 0.98);
@@ -2131,7 +2216,7 @@ impl App {
                         ui.painter().text(
                             pos2(r.right() - S3, r.top() + S3 + 2.0),
                             Align2::RIGHT_TOP,
-                            format!("{} кан.", mode.channels().len()),
+                            t!("{n} кан.", n = mode.channels().len()),
                             font(FS_SM),
                             MUTED,
                         );
@@ -2183,9 +2268,9 @@ impl App {
         let mut save = false;
         ui.add_space(S3 - S2);
         ui.horizontal(|ui| {
-            ui.label(widgets::muted("Каналів для тесту"));
+            ui.label(widgets::muted(t!("Каналів для тесту")));
             widgets::number(ui, &mut p.test_count, 1, 64, 72.0);
-            if btn("Усі на 0").small().show(ui).clicked() {
+            if btn(t!("Усі на 0")).small().show(ui).clicked() {
                 for (i, row) in p.test_rows.iter_mut().enumerate() {
                     let addr = start as u16 + i as u16;
                     if addr as usize > DMX_CHANNELS {
@@ -2195,7 +2280,7 @@ impl App {
                     raw_cmds.push(Command::RawSet { address: addr, value: 0 });
                 }
             }
-            if btn("Скинути тест").small().tip("Повернути керування програмі").show(ui).clicked()
+            if btn(t!("Скинути тест")).small().tip(t!("Повернути керування програмі")).show(ui).clicked()
             {
                 raw_cmds.push(Command::RawClear(Some(self.tested.iter().copied().collect())));
                 self.tested.clear();
@@ -2212,7 +2297,7 @@ impl App {
                 value = v as f32;
                 role = "fixed".into();
             }
-            if !TEST_ROLES.iter().any(|(k, _)| *k == role) {
+            if !test_roles().iter().any(|(k, _)| *k == role) {
                 role = "zero".into();
             }
             p.test_rows.push((role, value));
@@ -2246,7 +2331,7 @@ impl App {
                         MUTED,
                     );
                     let opts: Vec<(String, String)> =
-                        TEST_ROLES.iter().map(|(k, l)| (k.to_string(), l.to_string())).collect();
+                        test_roles().iter().map(|(k, l)| (k.to_string(), l.to_string())).collect();
                     widgets::select(ui, ("test-role", i), &mut row.0, &opts, 160.0);
                     let sw = ui.available_width() - 40.0 - S2;
                     if widgets::slider(ui, &mut row.1, 0.0, 255.0, ACCENT, sw).changed() {
@@ -2259,8 +2344,8 @@ impl App {
         });
         ui.add_space(S3 - S2);
         ui.horizontal(|ui| {
-            widgets::input(ui, &mut p.test_prof_name, "Назва профілю", w - 280.0);
-            save = btn("Зберегти профіль і призначити").show(ui).clicked();
+            widgets::input(ui, &mut p.test_prof_name, t!("Назва профілю"), w - 280.0);
+            save = btn(t!("Зберегти профіль і призначити")).show(ui).clicked();
         });
         ui.add_space(S3 - S2);
         save
@@ -2289,20 +2374,20 @@ impl App {
         let mut raw_cmds: Vec<Command> = vec![];
         let mut dimmer_changed = false;
         let esc = modal(ctx, "prop-dlg", 560.0, |ui| {
-            close |= dialog_head(ui, "Властивості приладу");
+            close |= dialog_head(ui, t!("Властивості приладу"));
             let w = ui.available_width();
-            widgets::field_label(ui, "Назва");
+            widgets::field_label(ui, t!("Назва"));
             widgets::input(ui, &mut p.name, "", w);
             ui.add_space(S3 - S2);
             let half = (w - S3) / 2.0;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = S3;
                 ui.vertical(|ui| {
-                    widgets::field_label(ui, "Стартова адреса");
+                    widgets::field_label(ui, t!("Стартова адреса"));
                     widgets::number(ui, &mut p.address, 1, 512, half);
                 });
                 ui.vertical(|ui| {
-                    widgets::field_label(ui, "Яскравість");
+                    widgets::field_label(ui, t!("Яскравість"));
                     ui.horizontal(|ui| {
                         ui.set_min_height(CONTROL_H);
                         dimmer_changed |=
@@ -2320,25 +2405,28 @@ impl App {
             };
             ui.allocate_ui_with_layout(vec2(w, CONTROL_H + 8.0), Layout::right_to_left(Align::Center), |ui| {
                 // кнопки першими, щоб довга назва моделі обрізалась, а не залазила під них
-                let label =
-                    if model.is_some() { "Інша модель" } else { "Вибрати з бібліотеки" };
+                let label = if model.is_some() {
+                    t!("Інша модель")
+                } else {
+                    t!("Вибрати з бібліотеки")
+                };
                 lib_btn = btn(label).icon("grid").show(ui).clicked();
                 if model.is_some() {
-                    mode_btn = btn("Змінити режим").show(ui).clicked();
+                    mode_btn = btn(t!("Змінити режим")).show(ui).clicked();
                 }
                 ui.add_space(S2);
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let (title, sub) = match &model {
                         Some((m, n)) => (library::title(&m.m, &m.n), mode_text(&m.mode, *n)),
-                        None => ("Модель не вибрано".into(), "Прилад працює за стандартним профілем".into()),
+                        None => (t!("Модель не вибрано").into(), t!("Прилад працює за стандартним профілем").into()),
                     };
                     ui.add(egui::Label::new(RichText::new(&title).font(bold(FS_MD))).truncate()).on_hover_text(&title);
                     ui.add(egui::Label::new(widgets::muted(&sub)).truncate());
                 });
             });
             ui.add_space(S3 - S2);
-            widgets::field_label(ui, "Профіль");
+            widgets::field_label(ui, t!("Профіль"));
             let device = p.device.clone();
             if self.profile_select(ui, "propProfile", &mut p.profile, &f, device.as_ref(), w) {
                 p.test_count = self.props_channels(&p).len() as i64;
@@ -2349,8 +2437,14 @@ impl App {
             let start = p.address.max(1);
             let end = start + ch.len() as i64 - 1;
             let n = segment_count(&ch);
-            let segs = if n > 1 { format!(", {n} сегм.") } else { String::new() };
-            ui.label(widgets::muted(format!("Адреси {start}–{end}: {} кан.{segs}", ch.len())));
+            let segs = if n > 1 { t!(", {n} сегм.", n = n) } else { String::new() };
+            ui.label(widgets::muted(t!(
+                "Адреси {start}–{end}: {count} кан.{segs}",
+                start = start,
+                end = end,
+                count = ch.len(),
+                segs = segs
+            )));
             ui.label(RichText::new(ch.join(" ")).font(mono(FS_SM)).color(MUTED));
             let clash: Vec<String> = self
                 .v
@@ -2362,9 +2456,9 @@ impl App {
                 .map(|o| o.name.clone())
                 .collect();
             let warn = if end > 512 {
-                "Прилад виходить за межі 512 каналів.".to_string()
+                t!("Прилад виходить за межі 512 каналів.").to_string()
             } else if !clash.is_empty() {
-                format!("Адреси перетинаються з: {}", clash.join(", "))
+                t!("Адреси перетинаються з: {names}", names = clash.join(", "))
             } else {
                 String::new()
             };
@@ -2382,7 +2476,7 @@ impl App {
                     egui::WidgetType::CollapsingHeader,
                     true,
                     open,
-                    "Тест каналів і власний профіль",
+                    t!("Тест каналів і власний профіль"),
                 )
             });
             widgets::focus_ring(ui, &resp, r, R_SM);
@@ -2391,7 +2485,7 @@ impl App {
             ui.painter().text(
                 pos2(r.left() + 18.0 + S2, r.center().y),
                 Align2::LEFT_CENTER,
-                "Тест каналів і власний профіль",
+                t!("Тест каналів і власний профіль"),
                 font(FS_MD),
                 TEXT,
             );
@@ -2402,7 +2496,7 @@ impl App {
                         p.test_count = ch.len() as i64;
                     }
                     if p.test_prof_name.is_empty() {
-                        p.test_prof_name = format!("{} власний", f.name);
+                        p.test_prof_name = t!("{name} власний", name = f.name);
                     }
                 }
             }
@@ -2412,10 +2506,10 @@ impl App {
             widgets::hline(ui);
             ui.add_space(S3);
             ui.horizontal(|ui| {
-                save = btn("Зберегти").primary().show(ui).clicked();
-                dup = btn("Дублювати").show(ui).clicked();
+                save = btn(t!("Зберегти")).primary().show(ui).clicked();
+                dup = btn(t!("Дублювати")).show(ui).clicked();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    del = btn("Видалити").icon("trash").kind(Kind::Danger).show(ui).clicked();
+                    del = btn(t!("Видалити")).icon("trash").kind(Kind::Danger).show(ui).clicked();
                 });
             });
         });
@@ -2439,12 +2533,13 @@ impl App {
                         self.modes =
                             Some(ModesState { fx: fx.clone(), current: Some(m.mode.clone()), target: ModesFor::Props })
                     }
-                    None => self.toast("Модель не знайдено в бібліотеці", false),
+                    None => self.toast(t!("Модель не знайдено в бібліотеці"), false),
                 }
             }
         }
         if save {
-            let name = if p.name.trim().is_empty() { "Прилад".to_string() } else { p.name.trim().to_string() };
+            let name =
+                if p.name.trim().is_empty() { t!("Прилад").to_string() } else { p.name.trim().to_string() };
             let mut spec = ProfileSpec::named(p.profile.clone());
             if let Some((dname, ch, model, true)) = &p.device {
                 if *dname == p.profile {
@@ -2463,9 +2558,9 @@ impl App {
         }
         if test_save {
             if p.test_rows.is_empty() {
-                self.toast("Немає каналів для збереження", false);
+                self.toast(t!("Немає каналів для збереження"), false);
             } else if p.test_prof_name.trim().is_empty() {
-                self.toast("Вкажіть назву профілю", false);
+                self.toast(t!("Вкажіть назву профілю"), false);
             } else {
                 let channels: Vec<String> = p
                     .test_rows
@@ -2484,7 +2579,14 @@ impl App {
                     channels: channels.clone(),
                     assign_to: Some(p.id.clone()),
                 }) {
-                    self.toast(&format!("Профіль «{name}» збережено і призначено: {}", channels.join(" ")), true);
+                    self.toast(
+                        &t!(
+                            "Профіль «{name}» збережено і призначено: {channels}",
+                            name = name,
+                            channels = channels.join(" ")
+                        ),
+                        true,
+                    );
                 }
                 self.close_props();
                 return;
@@ -2565,7 +2667,7 @@ fn color_chips(ui: &mut Ui, fx: &LibModel) {
 fn lib_card(ui: &mut Ui, r: Rect, fx: &LibModel) -> egui::Response {
     let resp = ui
         .interact(r, Id::new(("lib-card", &fx.m, &fx.n)), Sense::click())
-        .on_hover_text(format!("{} — вибрати режим", library::title(&fx.m, &fx.n)));
+        .on_hover_text(t!("{title} — вибрати режим", title = library::title(&fx.m, &fx.n)));
     // картка з дією піднімається на 2 px, рамка темнішає на крок
     let (h, _) = nitor_ui::anim::hover_press(ui.ctx(), resp.id, resp.hovered(), false);
     let r = nitor_ui::anim::lift_rect(r, h, 0.0, 2.0);
@@ -2578,7 +2680,7 @@ fn lib_card(ui: &mut Ui, r: Rect, fx: &LibModel) -> egui::Response {
     let mut y = img.bottom() + S2;
     let p = ui.painter();
     // рядок виробника є в кожній картці, щоб назви стояли на одній лінії
-    let maker = Some(library::maker(&fx.m)).filter(|m| !m.is_empty()).unwrap_or("Загальна модель");
+    let maker = Some(library::maker(&fx.m)).filter(|m| !m.is_empty()).unwrap_or(t!("Загальна модель"));
     p.text(pos2(inner.left(), y), Align2::LEFT_TOP, maker, font(FS_SM), MUTED);
     y += 18.0 + S2;
     let g = ui.fonts(|f| {

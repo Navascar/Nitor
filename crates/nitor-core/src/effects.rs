@@ -1,5 +1,6 @@
 //! Динамічні ефекти. Кожен ефект — чиста функція часу та позиції приладу в групі.
 
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 use crate::Rgb;
@@ -38,15 +39,15 @@ impl EffectKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            EffectKind::None => "Без ефекту",
-            EffectKind::Rainbow => "Веселка",
-            EffectKind::Fade => "Плавна зміна кольорів",
-            EffectKind::Chase => "Біжучий вогонь",
-            EffectKind::Pulse => "Пульсація",
-            EffectKind::Strobe => "Стробоскоп",
-            EffectKind::Random => "Випадкові кольори",
-            EffectKind::Fire => "Вогонь",
-            EffectKind::Static => "Статичний колір",
+            EffectKind::None => t!("Без ефекту"),
+            EffectKind::Rainbow => t!("Веселка"),
+            EffectKind::Fade => t!("Плавна зміна кольорів"),
+            EffectKind::Chase => t!("Біжучий вогонь"),
+            EffectKind::Pulse => t!("Пульсація"),
+            EffectKind::Strobe => t!("Стробоскоп"),
+            EffectKind::Random => t!("Випадкові кольори"),
+            EffectKind::Fire => t!("Вогонь"),
+            EffectKind::Static => t!("Статичний колір"),
         }
     }
 }

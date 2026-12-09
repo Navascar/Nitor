@@ -5,6 +5,7 @@
 //! налаштування (DMX-інтерфейс, яскравість, гарячі клавіші, звук, MIDI, режим оператора й PIN).
 //! Якщо нічого не лишилося, файл видаляється.
 
+use crate::t;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -27,11 +28,11 @@ impl Part {
 
     pub fn label(self) -> &'static str {
         match self {
-            Part::Scenes => "Сцени",
-            Part::Fixtures => "Прилади",
-            Part::Profiles => "Власні профілі",
-            Part::Colors => "Статичні кольори",
-            Part::Settings => "Налаштування",
+            Part::Scenes => t!("Сцени"),
+            Part::Fixtures => t!("Прилади"),
+            Part::Profiles => t!("Власні профілі"),
+            Part::Colors => t!("Статичні кольори"),
+            Part::Settings => t!("Налаштування"),
         }
     }
 }
@@ -105,7 +106,7 @@ pub fn apply(path: &Path, parts: &BTreeSet<Part>) -> Result<bool> {
         return Ok(true);
     }
     let cfg: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-    let cfg = strip(cfg.as_object().ok_or_else(|| crate::err!("налаштування — не об'єкт JSON"))?, parts);
+    let cfg = strip(cfg.as_object().ok_or_else(|| crate::err!("{}", t!("налаштування — не об'єкт JSON")))?, parts);
     if empty(&cfg) {
         std::fs::remove_file(path)?;
         return Ok(true);

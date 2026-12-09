@@ -1,0 +1,6 @@
+# Переклад дизайн-системи (crates/nitor-ui)
+ Гц	 Hz
+{text}, ввести значення	{text}, enter a value
+Клікніть, щоб ввести значення	Click to enter a value
+Зменшити	Decrease
+Збільшити	Increase

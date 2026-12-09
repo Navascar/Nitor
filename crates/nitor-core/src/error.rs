@@ -1,3 +1,4 @@
+use crate::t;
 use std::fmt;
 
 /// Помилка дії користувача або даних. Текст — українською, його показує інтерфейс.
@@ -24,23 +25,23 @@ impl From<std::io::Error> for Error {
 pub fn io_text(e: &std::io::Error) -> String {
     use std::io::ErrorKind as K;
     let t = match e.kind() {
-        K::NotFound => "не знайдено",
-        K::PermissionDenied => "немає доступу",
-        K::AlreadyExists => "вже існує",
-        K::AddrInUse => "адресу вже зайнято іншою програмою",
-        K::AddrNotAvailable => "адреса недоступна на цьому комп'ютері",
-        K::ConnectionRefused => "з'єднання відхилено",
-        K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe => "з'єднання розірвано",
-        K::NotConnected => "немає з'єднання",
-        K::NetworkUnreachable => "мережа недоступна",
-        K::HostUnreachable => "вузол мережі недоступний",
-        K::TimedOut => "пристрій не відповідає",
-        K::InvalidInput => "неправильні параметри",
-        K::InvalidData => "пошкоджені дані",
-        K::UnexpectedEof => "файл обрізаний",
-        K::StorageFull => "на диску немає місця",
-        K::ReadOnlyFilesystem => "диск лише для читання",
-        K::OutOfMemory => "недостатньо пам'яті",
+        K::NotFound => t!("не знайдено"),
+        K::PermissionDenied => t!("немає доступу"),
+        K::AlreadyExists => t!("вже існує"),
+        K::AddrInUse => t!("адресу вже зайнято іншою програмою"),
+        K::AddrNotAvailable => t!("адреса недоступна на цьому комп'ютері"),
+        K::ConnectionRefused => t!("з'єднання відхилено"),
+        K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe => t!("з'єднання розірвано"),
+        K::NotConnected => t!("немає з'єднання"),
+        K::NetworkUnreachable => t!("мережа недоступна"),
+        K::HostUnreachable => t!("вузол мережі недоступний"),
+        K::TimedOut => t!("пристрій не відповідає"),
+        K::InvalidInput => t!("неправильні параметри"),
+        K::InvalidData => t!("пошкоджені дані"),
+        K::UnexpectedEof => t!("файл обрізаний"),
+        K::StorageFull => t!("на диску немає місця"),
+        K::ReadOnlyFilesystem => t!("диск лише для читання"),
+        K::OutOfMemory => t!("недостатньо пам'яті"),
         _ => return e.to_string(),
     };
     t.to_string()

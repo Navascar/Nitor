@@ -3,6 +3,7 @@
 
 use egui::{Key, Modifiers};
 use indexmap::IndexMap;
+use nitor_core::t;
 
 pub enum Entry {
     Group(&'static str),
@@ -16,31 +17,31 @@ pub fn table() -> Vec<Entry> {
         keys: keys.iter().map(|s| s.to_string()).collect(),
     };
     let mut t = vec![
-        Entry::Group("Світло"),
-        a("blackout", "Blackout — вимкнути все світло", &["KeyB"]),
-        a("flash", "Спалах — поки клавішу тримають", &["KeyF"]),
-        a("tap", "Тап темпу для «у такт музиці»", &["KeyT"]),
-        a("clear", "Очистити кольори", &["Backspace", "Digit0"]),
-        a("effectStop", "Зупинити всі ефекти", &[]),
-        Entry::Group("Вибір приладів"),
-        a("selectAll", "Вибрати всі прилади", &["Ctrl+KeyA"]),
-        a("selectNone", "Зняти вибір", &["Escape"]),
-        a("selectInvert", "Інвертувати вибір", &[]),
-        a("deleteFixtures", "Видалити вибрані прилади (Ctrl+Z повертає)", &["Delete"]),
-        Entry::Group("Скасування"),
-        a("undo", "Скасувати", &["Ctrl+KeyZ"]),
-        a("redo", "Повторити", &["Ctrl+KeyY", "Ctrl+Shift+KeyZ"]),
-        Entry::Group("Палітра кольорів"),
+        Entry::Group(t!("Світло")),
+        a("blackout", t!("Blackout — вимкнути все світло"), &["KeyB"]),
+        a("flash", t!("Спалах — поки клавішу тримають"), &["KeyF"]),
+        a("tap", t!("Тап темпу для «у такт музиці»"), &["KeyT"]),
+        a("clear", t!("Очистити кольори"), &["Backspace", "Digit0"]),
+        a("effectStop", t!("Зупинити всі ефекти"), &[]),
+        Entry::Group(t!("Вибір приладів")),
+        a("selectAll", t!("Вибрати всі прилади"), &["Ctrl+KeyA"]),
+        a("selectNone", t!("Зняти вибір"), &["Escape"]),
+        a("selectInvert", t!("Інвертувати вибір"), &[]),
+        a("deleteFixtures", t!("Видалити вибрані прилади (Ctrl+Z повертає)"), &["Delete"]),
+        Entry::Group(t!("Скасування")),
+        a("undo", t!("Скасувати|дія"), &["Ctrl+KeyZ"]),
+        a("redo", t!("Повторити"), &["Ctrl+KeyY", "Ctrl+Shift+KeyZ"]),
+        Entry::Group(t!("Палітра кольорів")),
     ];
     for n in 1..=9 {
         t.push(Entry::Action {
             id: format!("static{n}"),
-            label: format!("Колір палітри {n}"),
+            label: t!("Колір палітри {n}", n = n),
             keys: vec![format!("Digit{n}")],
         });
     }
-    t.push(Entry::Group("Вікна"));
-    t.push(a("settings", "Налаштування", &[]));
+    t.push(Entry::Group(t!("Вікна")));
+    t.push(a("settings", t!("Налаштування"), &[]));
     t
 }
 
@@ -161,7 +162,7 @@ pub fn key_label(combo: &str) -> String {
             let named = match p {
                 "Escape" => "Esc",
                 "Delete" => "Del",
-                "Space" => "Пробіл",
+                "Space" => t!("Пробіл"),
                 "ArrowUp" => "↑",
                 "ArrowDown" => "↓",
                 "ArrowLeft" => "←",

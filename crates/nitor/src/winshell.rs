@@ -135,6 +135,24 @@ mod imp {
         unsafe { SetWindowPlacement(hwnd, &wp) };
     }
 
+    /// Тека, куди інсталятор поставив програму (`InstallLocation` у «Параметри → Програми»).
+    pub fn installed_dir() -> Option<std::path::PathBuf> {
+        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+        let k = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nitor")
+            .ok()?;
+        let dir: String = k.get_value("InstallLocation").ok()?;
+        (!dir.is_empty()).then(|| dir.into())
+    }
+
+    /// Мова інтерфейсу Windows: українська, якщо такою є мова системи, інакше англійська.
+    pub fn system_language() -> nitor_core::i18n::Lang {
+        use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+        // LANG_UKRAINIAN = 0x22 — основна мова в молодших 10 бітах LANGID
+        let id = unsafe { GetUserDefaultUILanguage() };
+        if id & 0x3ff == 0x22 { nitor_core::i18n::Lang::Uk } else { nitor_core::i18n::Lang::En }
+    }
+
     /// У Windows вимкнено ефекти анімації (Спеціальні можливості → Візуальні ефекти).
     pub fn system_reduce_motion() -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
@@ -182,7 +200,7 @@ mod imp {
         info.lpFile = file.as_ptr();
         info.lpParameters = args.as_ptr();
         if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess.is_null() {
-            return Err("встановлення скасовано".into());
+            return Err(nitor_core::t!("встановлення скасовано").into());
         }
         let mut code = 1u32;
         unsafe {
@@ -190,7 +208,7 @@ mod imp {
             GetExitCodeProcess(info.hProcess, &mut code);
             CloseHandle(info.hProcess);
         }
-        if code == 0 { Ok(()) } else { Err("Windows не встановила драйвер".into()) }
+        if code == 0 { Ok(()) } else { Err(nitor_core::t!("Windows не встановила драйвер").into()) }
     }
 
     /// Прив'язує до uDMX (USB 16C0:05DC) вбудований у Windows драйвер WinUSB (`winusb.inf`, підписаний
@@ -211,7 +229,7 @@ mod imp {
             if devs as isize == -1 {
                 return Err(last());
             }
-            let mut result = Err("uDMX не знайдено".to_string());
+            let mut result = Err(nitor_core::t!("uDMX не знайдено").to_string());
             let mut i = 0;
             loop {
                 let mut data: SP_DEVINFO_DATA = std::mem::zeroed();
@@ -244,7 +262,7 @@ mod imp {
                         (class.len() * 2) as u32,
                     ) == 0
                     {
-                        return Err(format!("клас пристрою: {}", last()));
+                        return Err(nitor_core::t!("клас пристрою: {e}", e = last()));
                     }
                     let mut params: SP_DEVINSTALL_PARAMS_W = std::mem::zeroed();
                     params.cbSize = std::mem::size_of::<SP_DEVINSTALL_PARAMS_W>() as u32;
@@ -260,16 +278,16 @@ mod imp {
                         return Err(last());
                     }
                     if SetupDiBuildDriverInfoList(devs, &mut data, SPDIT_CLASSDRIVER) == 0 {
-                        return Err(format!("список драйверів: {}", last()));
+                        return Err(nitor_core::t!("список драйверів: {e}", e = last()));
                     }
                     let mut drv: SP_DRVINFO_DATA_V2_W = std::mem::zeroed();
                     drv.cbSize = std::mem::size_of::<SP_DRVINFO_DATA_V2_W>() as u32;
                     if SetupDiEnumDriverInfoW(devs, &data, SPDIT_CLASSDRIVER, 0, &mut drv) == 0 {
-                        return Err("у Windows не знайдено драйвера WinUSB".into());
+                        return Err(nitor_core::t!("у Windows не знайдено драйвера WinUSB").into());
                     }
                     let mut reboot = 0;
                     if DiInstallDevice(std::ptr::null_mut(), devs, &data, &drv, 0, &mut reboot) == 0 {
-                        return Err(format!("встановлення: {}", last()));
+                        return Err(nitor_core::t!("встановлення: {e}", e = last()));
                     }
                     Ok(())
                 })();
@@ -345,6 +363,16 @@ mod imp {
         false
     }
 
+    pub fn installed_dir() -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// Мова з `LANG`; `C`/`POSIX` (типово в CI й xvfb) — українська.
+    pub fn system_language() -> nitor_core::i18n::Lang {
+        use nitor_core::i18n::{Lang, env_locale};
+        env_locale().filter(|l| !l.starts_with('C') && l != "POSIX").map_or(Lang::Uk, |l| Lang::from_locale(&l))
+    }
+
     // shortcut: без Windows вважаємо місцевий час UTC (програма — для Windows), для розробки на Linux цього досить
     pub fn local_offset_min() -> i32 {
         0
@@ -361,7 +389,7 @@ mod imp {
     }
 
     pub fn install_winusb_elevated() -> Result<(), String> {
-        Err("драйвер WinUSB потрібен лише у Windows".into())
+        Err(nitor_core::t!("драйвер WinUSB потрібен лише у Windows").into())
     }
 
     pub fn install_winusb() -> Result<(), String> {
@@ -369,7 +397,7 @@ mod imp {
     }
 
     pub fn set_autostart(_on: bool) -> Result<(), String> {
-        Err("автозапуск доступний лише у Windows".into())
+        Err(nitor_core::t!("автозапуск доступний лише у Windows").into())
     }
 }
 

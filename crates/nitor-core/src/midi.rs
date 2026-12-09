@@ -1,6 +1,7 @@
 //! MIDI-контролери: розбір повідомлень, прив'язки «повідомлення → дія» і готовий профіль APC mini mk2.
 //! Самі порти відкриває програма (лише Windows); тут — логіка, що перевіряється тестами.
 
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, Rgb, bail};
@@ -43,9 +44,9 @@ pub fn is_level(action: &str) -> bool {
 pub fn key_label(key: &str) -> String {
     let mut p = key.split(':');
     let (kind, ch, n) = (p.next().unwrap_or(""), p.next().unwrap_or("0"), p.next().unwrap_or(""));
-    let kind = if kind == "cc" { "CC" } else { "Нота" };
+    let kind = if kind == "cc" { "CC" } else { t!("Нота") };
     let ch: u8 = ch.parse().unwrap_or(0);
-    if ch == 0 { format!("{kind} {n}") } else { format!("{kind} {n} (канал {})", ch + 1) }
+    if ch == 0 { format!("{kind} {n}") } else { t!("{kind} {n} (канал {ch})", kind = kind, n = n, ch = ch + 1) }
 }
 
 /// Прив'язки з налаштувань: до 256, без повторів повідомлень (остання перемагає).
@@ -53,13 +54,13 @@ pub fn check(raw: Vec<MidiBinding>) -> Result<Vec<MidiBinding>> {
     let mut out: Vec<MidiBinding> = vec![];
     for b in raw {
         if parse_key(&b.key).is_none() || b.action.is_empty() || b.action.chars().count() > 80 {
-            bail!("неправильна прив'язка MIDI");
+            bail!("{}", t!("неправильна прив'язка MIDI"));
         }
         out.retain(|o| o.key != b.key);
         out.push(b);
     }
     if out.len() > 256 {
-        bail!("забагато прив'язок MIDI (максимум 256)");
+        bail!("{}", t!("забагато прив'язок MIDI (максимум 256)"));
     }
     Ok(out)
 }

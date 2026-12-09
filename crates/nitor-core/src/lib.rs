@@ -9,6 +9,7 @@ pub mod effects;
 pub mod engine;
 pub mod error;
 pub mod fixtures;
+pub mod i18n;
 pub mod library;
 pub mod midi;
 pub mod os2l;

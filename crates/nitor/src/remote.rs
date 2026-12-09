@@ -2,6 +2,7 @@
 //! на телефоні те саме, що в режимі оператора: сцени, кольори палітри, групи, майстер, «Очистити»,
 //! Blackout і «Спалах». Сторінка генерується тут; JavaScript — лише утримання «Спалаху» й повзунок.
 
+use nitor_core::t;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -30,7 +31,7 @@ pub struct Server {
 impl Server {
     pub fn start(core: Core, port: u16) -> Result<Server, String> {
         let listener = TcpListener::bind(("0.0.0.0", port)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AddrInUse => "зайнятий іншою програмою — виберіть інший".to_string(),
+            std::io::ErrorKind::AddrInUse => t!("зайнятий іншою програмою — виберіть інший").to_string(),
             _ => nitor_core::error::io_text(&e),
         })?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -186,7 +187,7 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
         ("POST", "/login") => {
             if let Some(t) = st.locked_until.filter(|t| Instant::now() < *t) {
                 let min = (t - Instant::now()).as_secs().div_ceil(60).max(1);
-                let text = format!("Забагато спроб. Зачекайте {min} хв.");
+                let text = t!("Забагато спроб. Зачекайте {min} хв.", min = min);
                 return respond(&mut conn, "200 OK", "", &login(Some(&text)));
             }
             let pin = field(&req.body, "pin").unwrap_or_default();
@@ -201,7 +202,7 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
                     st.locked_until = Some(Instant::now() + lock_time(st.lockouts));
                     st.lockouts += 1;
                 }
-                return respond(&mut conn, "200 OK", "", &login(Some("Неправильний PIN.")));
+                return respond(&mut conn, "200 OK", "", &login(Some(t!("Неправильний PIN."))));
             }
             st.fails = 0;
             st.lockouts = 0;
@@ -222,7 +223,7 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
             }
         }
         ("POST", _) => respond(&mut conn, "303 See Other", "Location: /\r\n", ""),
-        _ => respond(&mut conn, "404 Not Found", "", "Не знайдено"),
+        _ => respond(&mut conn, "404 Not Found", "", t!("Не знайдено")),
     }
 }
 
@@ -325,7 +326,7 @@ fn css() -> String {
 
 fn html(body: &str) -> String {
     format!(
-        "<!doctype html><html lang=uk><head><meta charset=utf-8><meta name=viewport \
+        "<!doctype html><html lang={lang}><head><meta charset=utf-8><meta name=viewport \
          content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=theme-color content=\"{}\">\
          <title>Nitor</title><style>{}</style></head>\
          <body>{body}</body></html>",
@@ -333,7 +334,8 @@ fn html(body: &str) -> String {
             let c = nitor_ui::theme::BG;
             format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
         },
-        css()
+        css(),
+        lang = nitor_core::i18n::lang().code()
     )
 }
 
@@ -341,9 +343,11 @@ fn login(err: Option<&str>) -> String {
     let err = err.map_or(String::new(), |e| format!("<p class=err>{e}</p>"));
     html(&format!(
         "<h1>Nitor</h1>{err}<form method=post action=/login>\
-         <p><label for=pin class=muted>PIN режиму оператора</label></p>\
+         <p><label for=pin class=muted>{pin}</label></p>\
          <input type=password id=pin name=pin inputmode=numeric autofocus autocomplete=off><p></p>\
-         <button class=primary>Увійти</button></form>"
+         <button class=primary>{enter}</button></form>",
+        pin = t!("PIN режиму оператора"),
+        enter = t!("Увійти")
     ))
 }
 
@@ -372,24 +376,25 @@ fn page(core: &Core, st: &State) -> String {
     };
     let mut b = String::from("<h1>Nitor</h1>");
     b += &format!(
-        "<form method=post action=/act><input type=hidden name=a value=master><h2>Майстер {pct}\u{a0}%</h2>\
-         <input type=range name=v min=0 max=255 value={master} aria-label=Майстер \
-         aria-valuetext=\"{pct} %\" onchange=\"this.form.submit()\"></form>"
+        "<form method=post action=/act><input type=hidden name=a value=master><h2>{master_label} {pct}\u{a0}%</h2>\
+         <input type=range name=v min=0 max=255 value={master} aria-label=\"{master_label}\" \
+         aria-valuetext=\"{pct} %\" onchange=\"this.form.submit()\"></form>",
+        master_label = t!("Майстер")
     );
-    b += "<h2>Світло</h2><form method=post action=/act class=row>";
-    b += "<button type=button id=flash>Спалах</button>";
-    b += &btn("clear", "Очистити", "", "");
+    b += &format!("<h2>{}</h2><form method=post action=/act class=row>", t!("Світло"));
+    b += &format!("<button type=button id=flash>{}</button>", t!("Спалах"));
+    b += &btn("clear", t!("Очистити"), "", "");
     b += &btn("blackout", "Blackout", if blackout { "danger on" } else { "danger" }, "");
     b += "</form>";
     if !groups.is_empty() {
-        b += "<h2>Групи</h2><form method=post action=/act class=row>";
-        b += &btn("all", "Усі прилади", if st.sel.is_empty() { "on" } else { "" }, "");
+        b += &format!("<h2>{}</h2><form method=post action=/act class=row>", t!("Групи"));
+        b += &btn("all", t!("Усі прилади"), if st.sel.is_empty() { "on" } else { "" }, "");
         for (name, ids) in &groups {
             b += &btn(&format!("group:{name}"), name, if !ids.is_empty() && st.sel == *ids { "on" } else { "" }, "");
         }
         b += "</form>";
     }
-    b += "<h2>Кольори</h2><form method=post action=/act class=\"row colors\">";
+    b += &format!("<h2>{}</h2><form method=post action=/act class=\"row colors\">", t!("Кольори"));
     for (i, c) in colors.iter().enumerate() {
         let fg = crate::app::readable_text(c.hex);
         let style = format!("background:{};color:{}", hex(c.hex), hex(Rgb(fg.r(), fg.g(), fg.b())));
@@ -397,7 +402,7 @@ fn page(core: &Core, st: &State) -> String {
     }
     b += "</form>";
     if !scenes.is_empty() {
-        b += "<h2>Сцени</h2><form method=post action=/act class=row>";
+        b += &format!("<h2>{}</h2><form method=post action=/act class=row>", t!("Сцени"));
         for s in &scenes {
             b += &btn(&format!("scene:{s}"), s, if active.as_deref() == Some(s.as_str()) { "on" } else { "" }, "");
         }

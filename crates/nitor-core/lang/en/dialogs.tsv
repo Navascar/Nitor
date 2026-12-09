@@ -1,0 +1,230 @@
+# Переклад налаштувань (crates/nitor/src/dialogs.rs)
+Мова	Language
+Загальні	General
+Загальна поведінка програми: що показувати у вікні (гарячі клавіші на кнопках, знаки «?», DMX-монітор) і чи запускати Nitor разом із Windows.	General app behavior: what to show in the window (keyboard shortcuts on buttons, “?” help marks, DMX monitor) and whether to start Nitor with Windows.
+підказки клавіші кнопки пояснення автозапуск windows запуск dmx-монітор монітор	hints shortcuts keys buttons help autostart windows startup dmx monitor
+DMX-вихід	DMX output
+Через що Nitor передає світло прожекторам: USB-адаптер DMX, мережа (Art-Net, sACN) або «Симулятор» для роботи без обладнання. Без вибраного виходу прилади не світять.	What Nitor uses to send light to the fixtures: a USB DMX adapter, a network (Art-Net, sACN) or the “Simulator” for working without hardware. Without a selected output, fixtures do not light up.
+інтерфейс пристрій usb udmx enttec open dmx порт com art-net sacn ip адреса всесвіт симулятор	interface device usb udmx enttec open dmx port com art-net sacn ip address universe simulator
+Патч приладів	Fixture patch
+Таблиця всіх приладів з їхніми адресами DMX. Потрібна, щоб звірити адреси з налаштуваннями на самих прожекторах і знайти прилади, адреси яких перетинаються.	A table of all fixtures with their DMX addresses. Use it to compare addresses with the settings on the fixtures themselves and to find fixtures whose addresses overlap.
+прилади адреса канали перетин порядок назва профіль	fixtures address channels overlap order name profile
+Бібліотека приладів	Fixture library
+Вбудований каталог понад тисячі моделей прожекторів, працює без інтернету. Завдяки йому Nitor знає, який канал приладу за що відповідає.	A built-in catalog of over a thousand fixture models that works offline. It lets Nitor know what each channel of a fixture does.
+моделі виробник режим каналів ofl qlc пошук	models manufacturer mode channels ofl qlc search
+Профілі	Profiles
+Власні описи каналів для прожекторів, яких немає в бібліотеці (канали: r g b w a uv dim strobe, zero, full). Профіль каже Nitor, який канал приладу за що відповідає.	Custom channel descriptions for fixtures that are not in the library (channels: r g b w a uv dim strobe, zero, full). A profile tells Nitor what each channel of a fixture does.
+канали власний профіль red green blue dimmer	channels custom profile red green blue dimmer
+Гарячі клавіші	Keyboard shortcuts
+Клавіші, якими керують світлом без миші: Blackout, спалах, сцени, кольори тощо. Тут їх можна переназначити під себе (Ctrl, Shift, Alt).	Keys for controlling the light without a mouse: Blackout, Flash, scenes, colors and more. You can reassign them here (Ctrl, Shift, Alt).
+клавіатура поєднання ctrl shift alt blackout спалах тап	keyboard combination ctrl shift alt blackout flash tap
+Керування світлом з MIDI-контролера: кнопки й повзунки пульта прив'язуються до дій Nitor. Для Akai APC mini mk2 є готовий профіль.	Controlling the light from a MIDI controller: buttons and faders on the controller are bound to Nitor actions. A ready-made profile is available for the Akai APC mini mk2.
+контролер пульт кнопки повзунки навчити прив'язка	controller buttons faders learn binding
+Зв'язок з VirtualDJ: діджей-програма передає Nitor удари музики для ефектів «у такт музиці» і може вмикати сцени своїми кнопками.	Connection with VirtualDJ: the DJ software sends music beats to Nitor for “in time with the music” effects and can trigger scenes with its buttons.
+os2l dj музика такт темп bpm	os2l dj music beat tempo bpm
+Пульт з телефона	Phone remote
+Керування світлом з телефона чи планшета в тій самій мережі Wi-Fi, через браузер, без встановлення програм. Вхід захищено PIN режиму оператора.	Controlling the light from a phone or tablet on the same Wi-Fi network, through a browser, with nothing to install. Access is protected by the operator mode PIN.
+телефон планшет wi-fi мережа браузер qr pin віддалено	phone tablet wi-fi network browser qr pin remote
+Розклад	Schedule
+Автоматичне світло за часом: сцена, «Очистити» чи Blackout у певну годину або на сході й заході сонця, у вибрані дні. Працює, поки Nitor відкритий, навіть згорнутий.	Automatic lighting by time: a scene, “Clear” or Blackout at a set time or at sunrise and sunset, on selected days. Works while Nitor is open, even minimized.
+час таймер схід захід сонця автоматично	time timer sunrise sunset automatic
+Доступність	Accessibility
+Розмір тексту, кнопок і повзунків (від 75 до 200 %) — щоб програмою було зручно користуватися на будь-якому екрані.	The size of text, buttons and sliders (from 75 to 200%), so the app is comfortable to use on any screen.
+масштаб розмір шрифт крупніше дрібніше збільшити зменшити екран дисплей зір	zoom size font larger smaller enlarge reduce screen display vision
+Про програму	About
+Версія програми та її оновлення (перевіряються під час запуску і щогодини). Тут же — журнал nitor.log з теки %LOCALAPPDATA%\\Nitor, якщо щось не працює.	The app version and its updates (checked at startup and every hour). Also here is the nitor.log log in the %LOCALAPPDATA%\\Nitor folder, in case something does not work.
+версія оновлення журнал	version update log
+Скасувати	Cancel
+Зберегти	Save
+Бурштин	Amber
+УФ	UV
+Диммер	Dimmer
+Строб	Strobe
+Програма	Program
+Швидкість програми	Program speed
+Не використовується	Not used
+Завжди 255	Always 255
+Фіксоване значення	Fixed value
+Закрити	Close
+Режим: {mode}	Mode: {mode}
+Режим: {mode}, {n} кан.	Mode: {mode}, {n} ch.
+Знайдено uDMX: {n}	Found uDMX: {n}
+Встановлено: {current}  →  нова версія: {latest}	Installed: {current}  →  new version: {latest}
+Опис змін відсутній.	No release notes.
+Автооновлення недоступне	Auto-update unavailable
+Встановити оновлення	Install update
+Пізніше	Later
+Пошук	Search
+Нічого не знайдено	Nothing found
+Показувати підказки клавіш на кнопках	Show shortcut hints on buttons
+Біля назви кнопки видно клавішу, якою її можна натиснути, наприклад «B» для Blackout.	Next to a button’s name you see the key that presses it, for example “B” for Blackout.
+Показувати підказки	Show hints
+Якщо навести мишу на знак питання, з'явиться коротке пояснення.	If you point at a question mark, a short explanation appears.
+Показувати DMX-монітор унизу вікна	Show DMX monitor at the bottom of the window
+Монітор лише показує, що йде на прожектори; без нього світло працює так само.	The monitor only shows what goes to the fixtures; the light works the same without it.
+Запускати Nitor разом із Windows	Start Nitor with Windows
+Не вдалося змінити автозапуск: {e}	Could not change autostart: {e}
+Масштаб інтерфейсу	Interface scale
+Скинути	Reset
+Стандартний масштаб 100 %	Default scale 100%
+Посередині — стандартний масштаб 100 %. Праворуч усе більше, ліворуч — менше. Зміна діє, щойно відпустите повзунок.	In the middle is the default scale of 100%. Larger to the right, smaller to the left. The change applies as soon as you release the slider.
+Рух в інтерфейсі	Interface motion
+Зменшити рух	Reduce motion
+Кнопки, вкладки й меню не ковзають і не збільшуються; кольори й підсвітка змінюються одразу, без руху.	Buttons, tabs and menus do not slide or grow; colors and highlights change instantly, without motion.
+Інтерфейс	Interface
+Пристрій	Device
+Знайти	Find
+Послідовний порт	Serial port
+/dev/ttyUSB0 або COM3	/dev/ttyUSB0 or COM3
+Порти	Ports
+Оновити|список	Refresh
+Знайдено портів: {n}	Found ports: {n}
+Послідовні порти не знайдено	No serial ports found
+IP-адреса вузла	Node IP address
+Напр. 192.168.1.50; порожньо — усім у мережі	E.g. 192.168.1.50; leave empty to send to everyone on the network
+Всесвіт	Universe
+Застосовано	Applied
+Застосувати	Apply
+{status}. Перевірте кабель і вибраний пристрій, потім натисніть «Застосувати».	{status}. Check the cable and the selected device, then press “Apply”.
+DMX-вихід не працює	DMX output is not working
+Показувати назву пристрою біля назви програми	Show the device name next to the app name
+Без цього вгорі видно лише тип інтерфейсу, наприклад «uDMX».	Without this, only the interface type is shown at the top, for example “uDMX”.
+Приладів ще немає	No fixtures yet
+Додайте прожектори з адресами, як на самих приладах. Модель можна вибрати з бібліотеки.	Add fixtures with addresses as set on the fixtures themselves. You can pick the model from the library.
+Назва	Name
+Адреса	Address
+Профіль	Profile
+Канали	Channels
+Назва приладу	Fixture name
+Вище	Up
+Нижче	Down
+Видалити прилад	Delete fixture
+Перетин адрес: {text}	Address overlap: {text}
+Додати прилад	Add fixture
+Видалити профіль	Delete profile
+Змінити	Edit
+Новий / змінити профіль	New / edit profile
+Мій PAR 7 кан.	My PAR 7 ch.
+Канали через кому	Channels, comma-separated
+Зберегти профіль	Save profile
+Місто для сходу й заходу сонця	City for sunrise and sunset
+Не вибрано	Not selected
+Свої координати	Custom coordinates
+Широта	Latitude
+Довгота	Longitude
+Сьогодні схід о {rise}, захід о {set}	Today sunrise is at {rise}, sunset at {set}
+Очистити	Clear
+Сцена «{n}»	Scene “{n}”
+Подія увімкнена	Event enabled
+О часі	At a time
+На сході сонця	At sunrise
+На заході сонця	At sunset
+Зсув у хвилинах: мінус — раніше	Offset in minutes: negative means earlier
+хв	min
+Пн	Mon
+Вт	Tue
+Ср	Wed
+Чт	Thu
+Пт	Fri
+Сб	Sat
+Нд	Sun
+Сцени «{name}» вже немає	Scene “{name}” no longer exists
+Видалити подію	Delete event
+Подій ще немає	No events yet
+Сцена, «Очистити» чи Blackout у певний час або на сході й заході сонця, у вибрані дні.	A scene, “Clear” or Blackout at a set time or at sunrise and sunset, on selected days.
+Додати подію	Add event
+Драйвер WinUSB встановлено	WinUSB driver installed
+Драйвер не встановлено: {e}. Його можна поставити через Zadig.	Driver not installed: {e}. You can install it with Zadig.
+Встановлюю драйвер…	Installing the driver…
+Дозвольте зміни у вікні Windows.	Allow the changes in the Windows window.
+uDMX потрібен драйвер WinUSB	uDMX needs the WinUSB driver
+Адаптер підключено, але Windows поставила для нього інший драйвер. Nitor може встановити WinUSB сам — Windows спитає дозвіл адміністратора.	The adapter is connected, but Windows installed a different driver for it. Nitor can install WinUSB itself — Windows will ask for administrator permission.
+Встановити драйвер	Install driver
+Спершу задайте PIN	Set a PIN first
+Пульт відкривається лише за PIN. PIN задають разом із режимом оператора: налаштування закриються, і з'явиться вікно для PIN.	The remote opens only with a PIN. The PIN is set together with operator mode: settings will close and a PIN window will appear.
+Задати PIN	Set PIN
+Порт	Port
+Порт {p}: {e}. Вкажіть інший порт, наприклад {next}, і ввімкніть пульт знову.	Port {p}: {e}. Enter a different port, for example {next}, and turn the remote on again.
+Комп'ютер не підключено до мережі. Підключіть його до тієї самої Wi-Fi, що й телефон.	The computer is not connected to a network. Connect it to the same Wi-Fi as the phone.
+Відкрийте на телефоні:	Open on your phone:
+Копіювати адресу	Copy address
+Адресу скопійовано	Address copied
+Приймати з VirtualDJ	Receive from VirtualDJ
+Порт {p}: {e}	Port {p}: {e}
+Чекаю на VirtualDJ	Waiting for VirtualDJ
+Натисніть «Навчити» біля дії, а потім кнопку чи повзунок на контролері.	Press “Learn” next to an action, then a button or fader on the controller.
+Контролер: {error}	Controller: {error}
+Контролерів не знайдено	No controllers found
+Підключено: {names}	Connected: {names}
+Контролер не підключено	Controller not connected
+Профіль APC mini mk2	APC mini mk2 profile
+Пади — кольори палітри, сцени й групи; кнопки праворуч — Blackout, «Очистити», «Спалах», тап; повзунки — швидкість і майстер	Pads are palette colors, scenes and groups; the buttons on the right are Blackout, “Clear”, “Flash”, tap; faders are speed and master
+Перепідключити	Reconnect
+Прибрати все	Remove all
+Спалах — поки кнопку тримають	Flash — while the button is held
+Тап темпу	Tap tempo
+Очистити кольори	Clear colors
+Майстер (повзунок)	Master (fader)
+Швидкість ефекту (повзунок)	Effect speed (fader)
+Світло	Light
+Кольори палітри	Palette colors
+Групи	Groups
+Прибрати	Remove
+Навчити	Learn
+Натисніть кнопку на контролері…	Press a button on the controller…
+Не призначено	Not assigned
+Натисніть «Змінити» і потім потрібну клавішу або поєднання з Ctrl, Shift чи Alt. Esc — скасувати.	Press “Edit”, then the key or a combination with Ctrl, Shift or Alt you want. Esc to cancel.
+Tab потрібен для переходу між елементами	Tab is needed to move between elements
+Відновити стандартні	Restore defaults
+Підтвердження	Confirmation
+Повернути стандартні гарячі клавіші для всіх дій?	Restore the default keyboard shortcuts for all actions?
+Відновити	Restore
+змінено	changed
+Повернути стандартну клавішу	Restore the default key
+Залишити дію без клавіші	Leave the action without a key
+Натисніть клавішу…	Press a key…
+Керування RGB-прожекторами.	Control of RGB fixtures.
+Оновити до {version}	Update to {version}
+Перевірити оновлення	Check for updates
+Перевірка…	Checking…
+Доступна версія {version}	Version {version} is available
+Встановлено останню версію	You have the latest version
+Новий прилад	New fixture
+Модель не вибрано	No model selected
+Вибрати з бібліотеки	Choose from library
+Стандартний профіль	Default profile
+, {n} сегм.	, {n} seg.
+Займе адреси {start}–{last}: {count} кан.{segs}	Will occupy addresses {start}–{last}: {count} ch.{segs}
+, за межами 512	, beyond 512
+Стартова адреса	Start address
+Кількість	Quantity
+Додати	Add
+Пошук за виробником або моделлю	Search by manufacturer or model
+Тут з'являться прилади, які ви додавали з бібліотеки.	Fixtures you add from the library will appear here.
+Показати ще	Show more
+{n} кан.	{n} ch.
+Каналів для тесту	Channels to test
+Усі на 0	All to 0
+Скинути тест	Reset test
+Повернути керування програмі	Return control to the app
+Назва профілю	Profile name
+Зберегти профіль і призначити	Save profile and assign
+Властивості приладу	Fixture properties
+Яскравість	Brightness
+Інша модель	Another model
+Змінити режим	Change mode
+Прилад працює за стандартним профілем	The fixture works with the default profile
+Адреси {start}–{end}: {count} кан.{segs}	Addresses {start}–{end}: {count} ch.{segs}
+Прилад виходить за межі 512 каналів.	The fixture goes beyond 512 channels.
+Адреси перетинаються з: {names}	Addresses overlap with: {names}
+Тест каналів і власний профіль	Channel test and custom profile
+{name} власний	{name} custom
+Дублювати	Duplicate
+Видалити	Delete
+Модель не знайдено в бібліотеці	Model not found in the library
+Прилад	Fixture
+Немає каналів для збереження	No channels to save
+Вкажіть назву профілю	Enter a profile name
+Профіль «{name}» збережено і призначено: {channels}	Profile “{name}” saved and assigned: {channels}
+{title} — вибрати режим	{title} — choose mode
+Загальна модель	Generic model

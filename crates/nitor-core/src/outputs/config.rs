@@ -1,5 +1,6 @@
 //! Налаштування DMX-виходу (зберігається в config.json).
 
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 fn artnet_port() -> u16 {
@@ -81,7 +82,7 @@ pub fn kind_label(kind: &str) -> &'static str {
         "open_dmx" => "Open DMX / USB-RS485",
         "artnet" => "Art-Net",
         "sacn" => "sACN / E1.31",
-        _ => "Симулятор",
+        _ => t!("Симулятор"),
     }
 }
 

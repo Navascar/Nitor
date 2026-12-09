@@ -4,6 +4,7 @@
 //! Інсталятор запускається лише з дійсним підписом `Nitor-Setup.exe.sig` (Ed25519 над SHA-256 файлу):
 //! без нього підмінений реліз чи зламаний обліковий запис GitHub не встановить чужу програму.
 
+use nitor_core::t;
 use sha2::Digest;
 use std::io::Read;
 use std::path::PathBuf;
@@ -154,13 +155,14 @@ pub fn can_self_update() -> Option<String> {
         return None;
     }
     if !cfg!(windows) {
-        return Some("автооновлення доступне лише у версії для Windows".into());
+        return Some(t!("автооновлення доступне лише у версії для Windows").into());
     }
     let dir = exe_dir()?;
-    let installed = crate::paths::app_dir();
+    // тека встановлення може бути вибрана в інсталяторі; без запису — тека даних, як раніше
+    let installed = crate::winshell::installed_dir().unwrap_or_else(crate::paths::app_dir);
     let same = dir.canonicalize().ok() == installed.canonicalize().ok();
     if !same {
-        return Some("програму запущено не з теки встановлення — оновіть її інсталятором".into());
+        return Some(t!("програму запущено не з теки встановлення — оновіть її інсталятором").into());
     }
     let probe = dir.join(".write-test");
     match std::fs::write(&probe, b"") {
@@ -168,7 +170,7 @@ pub fn can_self_update() -> Option<String> {
             let _ = std::fs::remove_file(probe);
             None
         }
-        Err(_) => Some(format!("немає прав на запис у {}", dir.display())),
+        Err(_) => Some(t!("немає прав на запис у {dir}", dir = dir.display())),
     }
 }
 
@@ -262,11 +264,11 @@ impl Updater {
                 Err(CheckError::Offline(e)) => {
                     log::info!("Немає підключення до інтернету — перевірку оновлень відкладено ({e})");
                     s.offline = true;
-                    s.error = "Немає підключення до інтернету".into();
+                    s.error = t!("Немає підключення до інтернету").into();
                 }
                 Err(CheckError::Other(e)) => {
                     log::warn!("Не вдалося перевірити оновлення: {e}");
-                    s.error = format!("Не вдалося перевірити оновлення: {e}");
+                    s.error = t!("Не вдалося перевірити оновлення: {e}", e = e);
                 }
             }
         });
@@ -282,20 +284,20 @@ impl Updater {
             let Some(url) = s.url.clone() else { return };
             s.status = Status::Installing;
             s.error.clear();
-            s.progress = "Підготовка…".into();
+            s.progress = t!("Підготовка…").into();
             url
         };
         let me = self.clone();
         let _ = std::thread::Builder::new().name("update-install".into()).spawn(move || match me.install(&url) {
             Ok(()) => me.set(|s| {
                 s.status = Status::Restarting;
-                s.progress = "Перезапуск…".into();
+                s.progress = t!("Перезапуск…").into();
             }),
             Err(e) => {
                 log::error!("Оновлення не вдалося: {e}");
                 me.set(|s| {
                     s.status = Status::Idle;
-                    s.error = format!("Оновлення не вдалося: {e}");
+                    s.error = t!("Оновлення не вдалося: {e}", e = e);
                 });
             }
         });
@@ -305,13 +307,13 @@ impl Updater {
         if let Some(reason) = can_self_update() {
             return Err(reason);
         }
-        self.set(|s| s.progress = "Завантаження…".into());
+        self.set(|s| s.progress = t!("Завантаження…").into());
         // підпис лежить у релізі поруч: …/download/vX/Nitor-Setup.exe.sig
         let mut sig = vec![];
         agent(Duration::from_secs(30))
             .get(&format!("{url}.sig"))
             .call()
-            .map_err(|e| format!("не вдалося завантажити підпис оновлення: {e}"))?
+            .map_err(|e| t!("не вдалося завантажити підпис оновлення: {e}", e = e))?
             .into_reader()
             .take(1024)
             .read_to_end(&mut sig)
@@ -333,23 +335,23 @@ impl Updater {
             hash.update(&buf[..n]);
             done += n as u64;
             if let Some(pct) = (done * 100).checked_div(total) {
-                self.set(|s| s.progress = format!("Завантаження… {pct}%"));
+                self.set(|s| s.progress = t!("Завантаження… {pct}%", pct = pct));
             }
         }
         drop(file);
         if total > 0 && done != total {
-            return Err("файл оновлення завантажено не повністю".into());
+            return Err(t!("файл оновлення завантажено не повністю").into());
         }
         if let Err(e) = verify(SIGN_KEY_HEX, &hash.finalize().into(), &sig) {
             let _ = std::fs::remove_file(&path);
             return Err(e);
         }
-        self.set(|s| s.progress = "Встановлення…".into());
+        self.set(|s| s.progress = t!("Встановлення…").into());
         // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
         std::process::Command::new(&path)
             .args(["/update", "--wait-pid", &std::process::id().to_string()])
             .spawn()
-            .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
+            .map_err(|e| t!("не вдалося запустити інсталятор: {e}", e = e))?;
         Ok(())
     }
 }
@@ -361,11 +363,12 @@ fn verify(key_hex: &str, digest: &[u8; 32], sig: &[u8]) -> Result<(), String> {
         .then(|| (0..32).map(|i| u8::from_str_radix(key_hex.get(2 * i..2 * i + 2)?, 16).ok()).collect())
         .flatten()
         .and_then(|v: Vec<u8>| v.try_into().ok());
-    let key = key.ok_or("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів")?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| "неправильний ключ перевірки оновлень")?;
-    let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| "пошкоджений підпис оновлення")?;
+    let key =
+        key.ok_or(t!("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів"))?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| t!("неправильний ключ перевірки оновлень"))?;
+    let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| t!("пошкоджений підпис оновлення"))?;
     key.verify_strict(digest, &sig)
-        .map_err(|_| "підпис оновлення не збігається — файл не від Nitor, його не запущено".into())
+        .map_err(|_| t!("підпис оновлення не збігається — файл не від Nitor, його не запущено").into())
 }
 
 /// Що показувати вікну запуску.
