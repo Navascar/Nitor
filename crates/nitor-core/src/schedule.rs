@@ -47,65 +47,89 @@ pub struct Place {
     pub lon: f64,
 }
 
-/// Обласні центри України (широта, довгота).
-pub const CITIES: [(&str, f64, f64); 25] = [
-    ("Київ", 50.45, 30.52),
-    ("Вінниця", 49.23, 28.47),
-    ("Дніпро", 48.46, 35.05),
-    ("Донецьк", 48.00, 37.80),
-    ("Житомир", 50.25, 28.66),
-    ("Запоріжжя", 47.84, 35.14),
-    ("Івано-Франківськ", 48.92, 24.71),
-    ("Кропивницький", 48.51, 32.26),
-    ("Луганськ", 48.57, 39.31),
-    ("Луцьк", 50.75, 25.34),
-    ("Львів", 49.84, 24.03),
-    ("Миколаїв", 46.98, 32.00),
-    ("Одеса", 46.48, 30.72),
-    ("Полтава", 49.59, 34.55),
-    ("Рівне", 50.62, 26.25),
-    ("Сімферополь", 44.95, 34.10),
-    ("Суми", 50.91, 34.80),
-    ("Тернопіль", 49.55, 25.59),
-    ("Ужгород", 48.62, 22.29),
-    ("Харків", 49.99, 36.23),
-    ("Херсон", 46.64, 32.62),
-    ("Хмельницький", 49.42, 26.99),
-    ("Черкаси", 49.44, 32.06),
-    ("Чернівці", 48.29, 25.94),
-    ("Чернігів", 51.50, 31.29),
-];
+/// Країна зі списку місць: код ISO 3166-1 і назви мовами (`i18n::Lang`).
+pub struct Country {
+    pub code: &'static str,
+    names: Vec<&'static str>,
+}
 
-/// Назва міста для показу: у розкладі зберігається українська назва (ключ), показується — поточною мовою.
-pub fn city_label(name: &str) -> &str {
-    match name {
-        "Київ" => t!("Київ"),
-        "Вінниця" => t!("Вінниця"),
-        "Дніпро" => t!("Дніпро"),
-        "Донецьк" => t!("Донецьк"),
-        "Житомир" => t!("Житомир"),
-        "Запоріжжя" => t!("Запоріжжя"),
-        "Івано-Франківськ" => t!("Івано-Франківськ"),
-        "Кропивницький" => t!("Кропивницький"),
-        "Луганськ" => t!("Луганськ"),
-        "Луцьк" => t!("Луцьк"),
-        "Львів" => t!("Львів"),
-        "Миколаїв" => t!("Миколаїв"),
-        "Одеса" => t!("Одеса"),
-        "Полтава" => t!("Полтава"),
-        "Рівне" => t!("Рівне"),
-        "Сімферополь" => t!("Сімферополь"),
-        "Суми" => t!("Суми"),
-        "Тернопіль" => t!("Тернопіль"),
-        "Ужгород" => t!("Ужгород"),
-        "Харків" => t!("Харків"),
-        "Херсон" => t!("Херсон"),
-        "Хмельницький" => t!("Хмельницький"),
-        "Черкаси" => t!("Черкаси"),
-        "Чернівці" => t!("Чернівці"),
-        "Чернігів" => t!("Чернігів"),
-        other => other,
+/// Місто: українська назва — ключ (`Place.name`), решта — переклади.
+pub struct City {
+    pub country: &'static str,
+    pub lat: f64,
+    pub lon: f64,
+    names: Vec<&'static str>,
+}
+
+fn name_in<'a>(names: &[&'a str]) -> &'a str {
+    names.get(crate::i18n::lang() as usize).or(names.first()).copied().unwrap_or("")
+}
+
+impl Country {
+    pub fn name(&self) -> &'static str {
+        name_in(&self.names)
     }
+}
+
+impl City {
+    pub fn key(&self) -> &'static str {
+        self.names[0]
+    }
+    pub fn name(&self) -> &'static str {
+        name_in(&self.names)
+    }
+    pub fn place(&self) -> Place {
+        Place { name: self.key().into(), lat: self.lat, lon: self.lon }
+    }
+}
+
+// shortcut: столиці й великі міста ~45 країн, решта — «Свої координати»; потрібні інші — дописати в places.tsv
+fn places() -> &'static (Vec<Country>, Vec<City>) {
+    static P: std::sync::OnceLock<(Vec<Country>, Vec<City>)> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let (mut countries, mut cities) = (Vec::new(), Vec::new());
+        for line in include_str!("../assets/places.tsv").lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let f: Vec<&'static str> = line.split('\t').collect();
+            match (f[1].parse::<f64>(), f.get(2).and_then(|s| s.parse::<f64>().ok())) {
+                (Ok(lat), Some(lon)) => cities.push(City { country: f[0], lat, lon, names: f[3..].to_vec() }),
+                _ => countries.push(Country { code: f[0], names: f[1..].to_vec() }),
+            }
+        }
+        (countries, cities)
+    })
+}
+
+/// Ключ сортування за абеткою поточної мови: українська — «абвгґдеєжзиіїй…», латиниця — після неї.
+fn collate(s: &str) -> Vec<u32> {
+    const UK: &str = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя";
+    s.chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ')
+        .flat_map(char::to_lowercase)
+        .map(|c| UK.chars().position(|u| u == c).map_or(c as u32 + 100, |i| i as u32 + 1))
+        .collect()
+}
+
+/// Країни за абеткою поточної мови.
+pub fn countries() -> Vec<&'static Country> {
+    let mut v: Vec<_> = places().0.iter().collect();
+    v.sort_by_cached_key(|c| collate(c.name()));
+    v
+}
+
+pub fn country(code: &str) -> Option<&'static Country> {
+    places().0.iter().find(|c| c.code.eq_ignore_ascii_case(code))
+}
+
+/// Міста країни за абеткою поточної мови.
+pub fn cities(country: &str) -> Vec<&'static City> {
+    let mut v: Vec<_> = places().1.iter().filter(|c| c.country == country).collect();
+    v.sort_by_cached_key(|c| collate(c.name()));
+    v
+}
+
+/// Місто за ключем із `Place.name`.
+pub fn city(key: &str) -> Option<&'static City> {
+    places().1.iter().find(|c| c.key() == key)
 }
 
 /// Дні від 1970-01-01 для дати (алгоритм Говарда Хіннанта).
@@ -204,6 +228,27 @@ pub fn check_place(p: Option<Place>) -> Result<Option<Place>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_sorted_in_language() {
+        use crate::i18n::{Lang, english};
+        assert!(places().0.iter().all(|c| !cities(c.code).is_empty()), "країна без міст");
+        assert!(places().1.iter().all(|c| country(c.country).is_some() && c.names.len() == Lang::ALL.len()));
+        let mut keys: Vec<_> = places().1.iter().map(City::key).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), places().1.len(), "ключі міст мають бути унікальні");
+        let ua: Vec<_> = cities("UA").iter().map(|c| c.name()).collect();
+        // «Г» перед «Ґ», «І» перед «Ї», хоч у Unicode «Ґ» і «І» далеко
+        assert!(ua.iter().position(|n| *n == "Житомир") < ua.iter().position(|n| *n == "Івано-Франківськ"));
+        assert!(ua.iter().position(|n| *n == "Івано-Франківськ") < ua.iter().position(|n| *n == "Кривий Ріг"));
+        assert_eq!(city("Київ").unwrap().name(), "Київ");
+        english(|| {
+            assert_eq!(city("Київ").unwrap().name(), "Kyiv");
+            assert_eq!(cities("UA")[0].name(), "Cherkasy");
+            assert_eq!(countries()[0].name(), "Argentina");
+        });
+    }
 
     fn kyiv() -> Place {
         Place { name: "Київ".into(), lat: 50.45, lon: 30.52 }

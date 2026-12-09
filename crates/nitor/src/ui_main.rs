@@ -537,7 +537,7 @@ impl App {
         job.wrap = egui::text::TextWrapping::truncate_at_width((room - chrome).max(1.0));
         let g = ui.fonts(|f| f.layout_job(job));
         let w = if show_text { chrome + g.size().x } else { S3 * 2.0 + 8.0 };
-        let tip = if show_text { tip } else { format!("{text}\n{tip}") };
+        let tip = if show_text && !g.elided { tip } else { format!("{text}\n{tip}") };
         let (r, resp) = ui.allocate_exact_size(vec2(w, CONTROL_H_SM), Sense::click());
         resp.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t!("Вихід DMX: {text}", text = text))
@@ -1012,10 +1012,10 @@ impl App {
             self.set_prefs(|p| p.plan = plan);
         }
         ui.add_space(S2);
-        // сітка: auto-fill minmax(100px, 1fr), бари — на дві колонки
+        // сітка: auto-fill minmax(124px, 1fr), бари — на дві колонки; у 124 px уміщається «Прожектор 10»
         let w = ui.available_width();
         let gap = S2;
-        let cols = (((w + gap) / (100.0 + gap)).floor() as usize).max(1);
+        let cols = (((w + gap) / (124.0 + gap)).floor() as usize).max(1);
         let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
         let th = 122.0;
         let fixtures = self.v.show.fixtures.clone();
@@ -1282,7 +1282,14 @@ impl App {
         let id = Id::new(("tile", &f.id, copy));
         self.tile_rects.push((f.id.clone(), rect));
         let sense = if drag { Sense::click_and_drag() } else { Sense::click() };
-        let resp = ui.interact(rect, id, sense).on_hover_text(&f.profile);
+        // назва ширша за плитку обрізається трикрапкою — тоді повна назва є в підказці
+        let name_w = rect.width() - 2.0 * S1;
+        let tip = if widgets::text_width(ui, &f.name, bold(FS_MD)) > name_w {
+            format!("{}\n{}", f.name, f.profile)
+        } else {
+            f.profile.clone()
+        };
+        let resp = ui.interact(rect, id, sense).on_hover_text(tip);
         let selected = self.sel.contains(&f.id);
         let p = ui.painter().clone();
         // плитка піднімається на 2 px під мишею й світлішає; рамка — лише у вибраної
@@ -1381,7 +1388,7 @@ impl App {
         }
         let text = |s: &str, f: egui::FontId, col: Color32, y: &mut f32| {
             let mut job = egui::text::LayoutJob::simple_singleline(s.to_string(), f, col);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width());
+            job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
             job.halign = Align::Center;
             let g = ui.fonts(|fo| fo.layout_job(job));
             let h = g.size().y;

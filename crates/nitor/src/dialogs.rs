@@ -1128,10 +1128,13 @@ impl App {
                     });
                 }
                 let chs = self.v.channels(f).join(" ");
-                let (r, _) = ui.allocate_exact_size(vec2(chs_w, CONTROL_H), Sense::hover());
-                let mut job = egui::text::LayoutJob::simple_singleline(chs, mono(FS_SM), MUTED);
+                let (r, resp) = ui.allocate_exact_size(vec2(chs_w, CONTROL_H), Sense::hover());
+                let mut job = egui::text::LayoutJob::simple_singleline(chs.clone(), mono(FS_SM), MUTED);
                 job.wrap = egui::text::TextWrapping::truncate_at_width(chs_w);
                 let g = ui.fonts(|fo| fo.layout_job(job));
+                if g.elided {
+                    resp.on_hover_text(chs);
+                }
                 ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, MUTED);
                 ui.spacing_mut().item_spacing.x = S1;
                 if icon_btn("arrowUp").small().tip(t!("Вище")).show(ui).clicked() {
@@ -1237,18 +1240,68 @@ impl App {
     }
 
     fn tab_schedule(&mut self, ui: &mut Ui) {
-        use nitor_core::schedule::{At, CITIES, Event, Place, all_days, city_label, minute_of};
-        // місце для сходу й заходу сонця
+        use nitor_core::schedule::{At, Event, Place, all_days, cities, city, countries, country, minute_of};
+        // місце для сходу й заходу сонця: країна — підменю збоку зі списком її міст
         widgets::field_label(ui, t!("Місто для сходу й заходу сонця"));
         let custom = "Свої координати".to_string();
-        let mut opts: Vec<(String, String)> = vec![(String::new(), t!("Не вибрано").into())];
-        opts.extend(CITIES.iter().map(|c| (c.0.to_string(), city_label(c.0).to_string())));
-        opts.push((custom.clone(), t!("Свої координати").into()));
         let cur = self.v.place.clone();
-        let mut name = cur.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-        if widgets::select(ui, "place", &mut name, &opts, 320.0) {
-            let p = CITIES.iter().find(|c| c.0 == name).map(|c| Place { name: c.0.into(), lat: c.1, lon: c.2 });
-            let p = if name == custom { Some(Place { name: custom.clone(), lat: 50.45, lon: 30.52 }) } else { p };
+        let label = match &cur {
+            None => t!("Не вибрано").to_string(),
+            Some(p) if p.name == custom => t!("Свої координати").to_string(),
+            Some(p) => city(&p.name)
+                .map_or(p.name.clone(), |c| format!("{}, {}", c.name(), country(c.country).map_or("", |k| k.name()))),
+        };
+        let mut pick: Option<Option<Place>> = None;
+        let w = 320.0;
+        ui.allocate_ui(vec2(w, CONTROL_H), |ui| {
+            ui.set_max_width(w);
+            let b = egui::Button::new(RichText::new(&label).size(FS_MD))
+                .right_text("⏷")
+                .truncate()
+                .min_size(vec2(w, CONTROL_H));
+            let (resp, _) = egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| {
+                ui.set_min_width(220.0);
+                let item = |ui: &mut Ui, on: bool, text: &str| ui.selectable_label(on, text).clicked();
+                if item(ui, cur.is_none(), t!("Не вибрано")) {
+                    pick = Some(None);
+                }
+                ui.separator();
+                // країна системи — першою, далі всі за абеткою
+                let home = crate::winshell::system_country().and_then(|c| country(&c)).or_else(|| country("UA"));
+                let all = countries();
+                let rest = all.iter().filter(|c| Some(c.code) != home.map(|h| h.code));
+                egui::ScrollArea::vertical().id_salt("countries").max_height(360.0).show(ui, |ui| {
+                    for (i, k) in home.into_iter().chain(rest.copied()).enumerate() {
+                        if i == 1 {
+                            ui.separator();
+                        }
+                        let here = cur.as_ref().and_then(|p| city(&p.name)).is_some_and(|c| c.country == k.code);
+                        let text = if here { RichText::new(k.name()).strong() } else { RichText::new(k.name()) };
+                        ui.menu_button(text, |ui| {
+                            ui.set_min_width(180.0);
+                            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                                for c in cities(k.code) {
+                                    let on = cur.as_ref().is_some_and(|p| p.name == c.key());
+                                    if item(ui, on, c.name()) {
+                                        pick = Some(Some(c.place()));
+                                    }
+                                }
+                            });
+                        });
+                    }
+                });
+                ui.separator();
+                if item(ui, cur.as_ref().is_some_and(|p| p.name == custom), t!("Свої координати")) {
+                    let (lat, lon) = cur.as_ref().map_or((50.45, 30.52), |p| (p.lat, p.lon));
+                    pick = Some(Some(Place { name: custom.clone(), lat, lon }));
+                }
+            });
+            // назва обрізана трикрапкою — повністю в підказці
+            if widgets::text_width(ui, &label, font(FS_MD)) > w - 2.0 * ui.spacing().button_padding.x - 24.0 {
+                resp.on_hover_text(&label);
+            }
+        });
+        if let Some(p) = pick.filter(|p| *p != cur) {
             self.send(Command::SetPlace(p));
         }
         if let Some(mut p) = cur.clone().filter(|p| p.name == custom) {

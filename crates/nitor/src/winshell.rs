@@ -153,6 +153,14 @@ mod imp {
         if id & 0x3ff == 0x22 { nitor_core::i18n::Lang::Uk } else { nitor_core::i18n::Lang::En }
     }
 
+    /// Країна з регіональних налаштувань Windows (`UA`, `PL`…).
+    pub fn system_country() -> Option<String> {
+        use windows_sys::Win32::Globalization::GetUserDefaultGeoName;
+        let mut buf = [0u16; 16];
+        let n = unsafe { GetUserDefaultGeoName(buf.as_mut_ptr(), buf.len() as i32) };
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+    }
+
     /// У Windows вимкнено ефекти анімації (Спеціальні можливості → Візуальні ефекти).
     pub fn system_reduce_motion() -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
@@ -371,6 +379,11 @@ mod imp {
     pub fn system_language() -> nitor_core::i18n::Lang {
         use nitor_core::i18n::{Lang, env_locale};
         env_locale().filter(|l| !l.starts_with('C') && l != "POSIX").map_or(Lang::Uk, |l| Lang::from_locale(&l))
+    }
+
+    /// Країна з `LANG` (`uk_UA.UTF-8` → `UA`).
+    pub fn system_country() -> Option<String> {
+        nitor_core::i18n::env_locale()?.split(['.', '@']).next()?.split_once('_').map(|(_, c)| c.to_string())
     }
 
     // shortcut: без Windows вважаємо місцевий час UTC (програма — для Windows), для розробки на Linux цього досить

@@ -1,0 +1,316 @@
+# Країни й міста для сходу й заходу сонця (schedule::countries, schedule::cities).
+# Країна: код ISO 3166-1, назва українською, англійською.
+# Місто: код країни, широта, довгота, назва українською (ключ у config.json — не змінювати), англійською.
+# Нова мова — ще один стовпець у кінці кожного рядка (порядок — як у i18n::Lang).
+UA	Україна	Ukraine
+UA	50.45	30.52	Київ	Kyiv
+UA	49.23	28.47	Вінниця	Vinnytsia
+UA	48.46	35.05	Дніпро	Dnipro
+UA	48.00	37.80	Донецьк	Donetsk
+UA	50.25	28.66	Житомир	Zhytomyr
+UA	47.84	35.14	Запоріжжя	Zaporizhzhia
+UA	48.92	24.71	Івано-Франківськ	Ivano-Frankivsk
+UA	48.51	32.26	Кропивницький	Kropyvnytskyi
+UA	48.57	39.31	Луганськ	Luhansk
+UA	50.75	25.34	Луцьк	Lutsk
+UA	49.84	24.03	Львів	Lviv
+UA	46.98	32.00	Миколаїв	Mykolaiv
+UA	46.48	30.72	Одеса	Odesa
+UA	49.59	34.55	Полтава	Poltava
+UA	50.62	26.25	Рівне	Rivne
+UA	44.95	34.10	Сімферополь	Simferopol
+UA	50.91	34.80	Суми	Sumy
+UA	49.55	25.59	Тернопіль	Ternopil
+UA	48.62	22.29	Ужгород	Uzhhorod
+UA	49.99	36.23	Харків	Kharkiv
+UA	46.64	32.62	Херсон	Kherson
+UA	49.42	26.99	Хмельницький	Khmelnytskyi
+UA	49.44	32.06	Черкаси	Cherkasy
+UA	48.29	25.94	Чернівці	Chernivtsi
+UA	51.50	31.29	Чернігів	Chernihiv
+UA	47.91	33.39	Кривий Ріг	Kryvyi Rih
+UA	47.10	37.55	Маріуполь	Mariupol
+UA	44.62	33.53	Севастополь	Sevastopol
+PL	Польща	Poland
+PL	52.23	21.01	Варшава	Warsaw
+PL	50.06	19.94	Краків	Kraków
+PL	51.76	19.46	Лодзь	Łódź
+PL	51.11	17.04	Вроцлав	Wrocław
+PL	52.41	16.93	Познань	Poznań
+PL	54.35	18.65	Гданськ	Gdańsk
+PL	53.43	14.55	Щецин	Szczecin
+PL	51.25	22.57	Люблін	Lublin
+PL	50.04	22.00	Жешув	Rzeszów
+PL	53.13	23.16	Білосток	Białystok
+DE	Німеччина	Germany
+DE	52.52	13.40	Берлін	Berlin
+DE	53.55	9.99	Гамбург	Hamburg
+DE	48.14	11.58	Мюнхен	Munich
+DE	50.94	6.96	Кельн	Cologne
+DE	50.11	8.68	Франкфурт-на-Майні	Frankfurt am Main
+DE	48.78	9.18	Штутгарт	Stuttgart
+DE	51.23	6.78	Дюссельдорф	Düsseldorf
+DE	51.34	12.37	Лейпциг	Leipzig
+DE	51.05	13.74	Дрезден	Dresden
+DE	52.38	9.73	Ганновер	Hanover
+GB	Велика Британія	United Kingdom
+GB	51.51	-0.13	Лондон	London
+GB	52.49	-1.89	Бірмінгем	Birmingham
+GB	53.48	-2.24	Манчестер	Manchester
+GB	53.41	-2.98	Ліверпуль	Liverpool
+GB	53.80	-1.55	Лідс	Leeds
+GB	55.95	-3.19	Единбург	Edinburgh
+GB	55.86	-4.25	Глазго	Glasgow
+GB	51.48	-3.18	Кардіфф	Cardiff
+GB	54.60	-5.93	Белфаст	Belfast
+IE	Ірландія	Ireland
+IE	53.35	-6.26	Дублін	Dublin
+IE	51.90	-8.47	Корк	Cork
+IE	53.27	-9.05	Голвей	Galway
+FR	Франція	France
+FR	48.86	2.35	Париж	Paris
+FR	43.30	5.37	Марсель	Marseille
+FR	45.76	4.84	Ліон	Lyon
+FR	43.60	1.44	Тулуза	Toulouse
+FR	43.70	7.27	Ніцца	Nice
+FR	47.22	-1.55	Нант	Nantes
+FR	48.57	7.75	Страсбург	Strasbourg
+FR	44.84	-0.58	Бордо	Bordeaux
+FR	50.63	3.06	Лілль	Lille
+IT	Італія	Italy
+IT	41.90	12.50	Рим	Rome
+IT	45.46	9.19	Мілан	Milan
+IT	40.85	14.27	Неаполь	Naples
+IT	45.07	7.69	Турин	Turin
+IT	38.12	13.36	Палермо	Palermo
+IT	44.41	8.93	Генуя	Genoa
+IT	44.49	11.34	Болонья	Bologna
+IT	43.77	11.26	Флоренція	Florence
+IT	45.44	12.32	Венеція	Venice
+ES	Іспанія	Spain
+ES	40.42	-3.70	Мадрид	Madrid
+ES	41.39	2.17	Барселона	Barcelona
+ES	39.47	-0.38	Валенсія	Valencia
+ES	37.39	-5.98	Севілья	Seville
+ES	41.65	-0.88	Сарагоса	Zaragoza
+ES	36.72	-4.42	Малага	Málaga
+ES	43.26	-2.93	Більбао	Bilbao
+ES	28.12	-15.43	Лас-Пальмас-де-Гран-Канарія	Las Palmas de Gran Canaria
+PT	Португалія	Portugal
+PT	38.72	-9.14	Лісабон	Lisbon
+PT	41.15	-8.61	Порту	Porto
+PT	40.21	-8.43	Коїмбра	Coimbra
+PT	37.02	-7.93	Фару	Faro
+NL	Нідерланди	Netherlands
+NL	52.37	4.90	Амстердам	Amsterdam
+NL	51.92	4.48	Роттердам	Rotterdam
+NL	52.08	4.30	Гаага	The Hague
+NL	52.09	5.12	Утрехт	Utrecht
+NL	51.44	5.47	Ейндговен	Eindhoven
+BE	Бельгія	Belgium
+BE	50.85	4.35	Брюссель	Brussels
+BE	51.22	4.40	Антверпен	Antwerp
+BE	51.05	3.72	Гент	Ghent
+BE	50.63	5.57	Льєж	Liège
+AT	Австрія	Austria
+AT	48.21	16.37	Відень	Vienna
+AT	47.07	15.44	Грац	Graz
+AT	48.31	14.29	Лінц	Linz
+AT	47.81	13.04	Зальцбург	Salzburg
+AT	47.27	11.40	Інсбрук	Innsbruck
+CH	Швейцарія	Switzerland
+CH	46.95	7.45	Берн	Bern
+CH	47.38	8.54	Цюрих	Zurich
+CH	46.20	6.14	Женева	Geneva
+CH	47.56	7.59	Базель	Basel
+CH	46.52	6.63	Лозанна	Lausanne
+CZ	Чехія	Czechia
+CZ	50.08	14.44	Прага	Prague
+CZ	49.20	16.61	Брно	Brno
+CZ	49.82	18.26	Острава	Ostrava
+CZ	49.75	13.38	Пльзень	Plzeň
+SK	Словаччина	Slovakia
+SK	48.15	17.11	Братислава	Bratislava
+SK	48.72	21.26	Кошице	Košice
+SK	49.00	21.24	Пряшів	Prešov
+SK	49.22	18.74	Жиліна	Žilina
+HU	Угорщина	Hungary
+HU	47.50	19.04	Будапешт	Budapest
+HU	47.53	21.63	Дебрецен	Debrecen
+HU	46.25	20.15	Сегед	Szeged
+HU	48.10	20.78	Мішкольц	Miskolc
+HU	46.07	18.23	Печ	Pécs
+RO	Румунія	Romania
+RO	44.43	26.10	Бухарест	Bucharest
+RO	46.77	23.60	Клуж-Напока	Cluj-Napoca
+RO	45.75	21.23	Тімішоара	Timișoara
+RO	47.16	27.59	Ясси	Iași
+RO	44.18	28.63	Констанца	Constanța
+RO	47.65	26.26	Сучава	Suceava
+MD	Молдова	Moldova
+MD	47.01	28.86	Кишинів	Chișinău
+MD	47.76	27.93	Бєльці	Bălți
+MD	46.84	29.63	Тирасполь	Tiraspol
+BG	Болгарія	Bulgaria
+BG	42.70	23.32	Софія	Sofia
+BG	42.14	24.75	Пловдив	Plovdiv
+BG	43.21	27.91	Варна	Varna
+BG	42.50	27.47	Бургас	Burgas
+GR	Греція	Greece
+GR	37.98	23.73	Афіни	Athens
+GR	40.64	22.94	Салоніки	Thessaloniki
+GR	38.25	21.73	Патри	Patras
+GR	35.34	25.13	Іракліон	Heraklion
+TR	Туреччина	Türkiye
+TR	39.93	32.86	Анкара	Ankara
+TR	41.01	28.98	Стамбул	Istanbul
+TR	38.42	27.14	Ізмір	Izmir
+TR	36.90	30.71	Анталія	Antalya
+TR	40.19	29.06	Бурса	Bursa
+LT	Литва	Lithuania
+LT	54.69	25.28	Вільнюс	Vilnius
+LT	54.90	23.89	Каунас	Kaunas
+LT	55.71	21.14	Клайпеда	Klaipėda
+LV	Латвія	Latvia
+LV	56.95	24.11	Рига	Riga
+LV	55.87	26.54	Даугавпілс	Daugavpils
+LV	56.51	21.01	Лієпая	Liepāja
+EE	Естонія	Estonia
+EE	59.44	24.75	Таллінн	Tallinn
+EE	58.38	26.72	Тарту	Tartu
+EE	59.38	28.19	Нарва	Narva
+FI	Фінляндія	Finland
+FI	60.17	24.94	Гельсінкі	Helsinki
+FI	61.50	23.76	Тампере	Tampere
+FI	60.45	22.27	Турку	Turku
+FI	65.01	25.47	Оулу	Oulu
+FI	66.50	25.73	Рованіемі	Rovaniemi
+SE	Швеція	Sweden
+SE	59.33	18.07	Стокгольм	Stockholm
+SE	57.71	11.97	Гетеборг	Gothenburg
+SE	55.60	13.00	Мальме	Malmö
+SE	59.86	17.64	Уппсала	Uppsala
+SE	65.58	22.15	Лулео	Luleå
+NO	Норвегія	Norway
+NO	59.91	10.75	Осло	Oslo
+NO	60.39	5.32	Берген	Bergen
+NO	63.43	10.40	Тронгейм	Trondheim
+NO	58.97	5.73	Ставангер	Stavanger
+NO	69.65	18.96	Тромсе	Tromsø
+DK	Данія	Denmark
+DK	55.68	12.57	Копенгаген	Copenhagen
+DK	56.16	10.20	Орхус	Aarhus
+DK	55.40	10.39	Оденсе	Odense
+DK	57.05	9.92	Ольборг	Aalborg
+HR	Хорватія	Croatia
+HR	45.81	15.98	Загреб	Zagreb
+HR	43.51	16.44	Спліт	Split
+HR	45.33	14.44	Рієка	Rijeka
+HR	42.65	18.09	Дубровник	Dubrovnik
+SI	Словенія	Slovenia
+SI	46.06	14.51	Любляна	Ljubljana
+SI	46.55	15.65	Марибор	Maribor
+RS	Сербія	Serbia
+RS	44.79	20.45	Белград	Belgrade
+RS	45.25	19.84	Новий Сад	Novi Sad
+RS	43.32	21.90	Ніш	Niš
+GE	Грузія	Georgia
+GE	41.72	44.79	Тбілісі	Tbilisi
+GE	41.64	41.64	Батумі	Batumi
+GE	42.27	42.70	Кутаїсі	Kutaisi
+AZ	Азербайджан	Azerbaijan
+AZ	40.41	49.87	Баку	Baku
+AZ	40.68	46.36	Гянджа	Ganja
+AM	Вірменія	Armenia
+AM	40.18	44.51	Єреван	Yerevan
+AM	40.79	43.85	Гюмрі	Gyumri
+KZ	Казахстан	Kazakhstan
+KZ	51.17	71.45	Астана	Astana
+KZ	43.24	76.89	Алмати	Almaty
+KZ	42.32	69.59	Шимкент	Shymkent
+KZ	49.81	73.09	Караганда	Karaganda
+IL	Ізраїль	Israel
+IL	31.77	35.21	Єрусалим	Jerusalem
+IL	32.09	34.78	Тель-Авів	Tel Aviv
+IL	32.79	34.99	Хайфа	Haifa
+AE	Об'єднані Арабські Емірати	United Arab Emirates
+AE	24.45	54.38	Абу-Дабі	Abu Dhabi
+AE	25.20	55.27	Дубай	Dubai
+AE	25.35	55.42	Шарджа	Sharjah
+US	Сполучені Штати Америки	United States
+US	38.91	-77.04	Вашингтон	Washington, D.C.
+US	40.71	-74.01	Нью-Йорк	New York
+US	34.05	-118.24	Лос-Анджелес	Los Angeles
+US	41.88	-87.63	Чикаго	Chicago
+US	29.76	-95.37	Х'юстон	Houston
+US	33.45	-112.07	Фінікс	Phoenix
+US	39.95	-75.17	Філадельфія	Philadelphia
+US	32.78	-96.80	Даллас	Dallas
+US	37.77	-122.42	Сан-Франциско	San Francisco
+US	47.61	-122.33	Сіетл	Seattle
+US	39.74	-104.99	Денвер	Denver
+US	25.76	-80.19	Маямі	Miami
+US	33.75	-84.39	Атланта	Atlanta
+US	42.36	-71.06	Бостон	Boston
+US	36.17	-115.14	Лас-Вегас	Las Vegas
+US	61.22	-149.90	Анкоридж	Anchorage
+US	21.31	-157.86	Гонолулу	Honolulu
+CA	Канада	Canada
+CA	45.42	-75.70	Оттава	Ottawa
+CA	43.65	-79.38	Торонто	Toronto
+CA	45.50	-73.57	Монреаль	Montreal
+CA	49.28	-123.12	Ванкувер	Vancouver
+CA	51.05	-114.07	Калгарі	Calgary
+CA	53.55	-113.49	Едмонтон	Edmonton
+CA	49.90	-97.14	Вінніпег	Winnipeg
+CA	46.81	-71.21	Квебек	Quebec City
+MX	Мексика	Mexico
+MX	19.43	-99.13	Мехіко	Mexico City
+MX	20.67	-103.35	Гвадалахара	Guadalajara
+MX	25.69	-100.32	Монтеррей	Monterrey
+MX	21.16	-86.85	Канкун	Cancún
+BR	Бразилія	Brazil
+BR	-15.79	-47.88	Бразиліа	Brasília
+BR	-23.55	-46.63	Сан-Паулу	São Paulo
+BR	-22.91	-43.17	Ріо-де-Жанейро	Rio de Janeiro
+BR	-12.97	-38.50	Салвадор	Salvador
+BR	-30.03	-51.23	Порту-Алегрі	Porto Alegre
+AR	Аргентина	Argentina
+AR	-34.60	-58.38	Буенос-Айрес	Buenos Aires
+AR	-31.42	-64.18	Кордова	Córdoba
+AR	-32.95	-60.65	Росаріо	Rosario
+AR	-32.89	-68.83	Мендоса	Mendoza
+JP	Японія	Japan
+JP	35.68	139.69	Токіо	Tokyo
+JP	34.69	135.50	Осака	Osaka
+JP	35.01	135.77	Кіото	Kyoto
+JP	43.06	141.35	Саппоро	Sapporo
+JP	33.59	130.40	Фукуока	Fukuoka
+CN	Китай	China
+CN	39.90	116.41	Пекін	Beijing
+CN	31.23	121.47	Шанхай	Shanghai
+CN	23.13	113.26	Гуанчжоу	Guangzhou
+CN	22.54	114.06	Шеньчжень	Shenzhen
+CN	30.57	104.07	Ченду	Chengdu
+IN	Індія	India
+IN	28.61	77.21	Нью-Делі	New Delhi
+IN	19.08	72.88	Мумбаї	Mumbai
+IN	12.97	77.59	Бенгалуру	Bengaluru
+IN	13.08	80.27	Ченнаї	Chennai
+IN	22.57	88.36	Колката	Kolkata
+AU	Австралія	Australia
+AU	-35.28	149.13	Канберра	Canberra
+AU	-33.87	151.21	Сідней	Sydney
+AU	-37.81	144.96	Мельбурн	Melbourne
+AU	-27.47	153.03	Брисбен	Brisbane
+AU	-31.95	115.86	Перт	Perth
+AU	-34.93	138.60	Аделаїда	Adelaide
+NZ	Нова Зеландія	New Zealand
+NZ	-41.29	174.78	Веллінгтон	Wellington
+NZ	-36.85	174.76	Окленд	Auckland
+NZ	-43.53	172.64	Крайстчерч	Christchurch
+ZA	Південно-Африканська Республіка	South Africa
+ZA	-25.75	28.19	Преторія	Pretoria
+ZA	-26.20	28.05	Йоганнесбург	Johannesburg
+ZA	-33.92	18.42	Кейптаун	Cape Town
+ZA	-29.86	31.02	Дурбан	Durban

@@ -265,6 +265,8 @@ impl<'a> Btn<'a> {
         }
         let sense = if self.enabled { Sense::click() } else { Sense::hover() };
         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), sense);
+        // назву обрізано трикрапкою — повна назва в підказці
+        let mut elided = None;
         // назва для екранного диктора: текст кнопки, а в кнопки-іконки — підказка
         let name = match (&self.text, &self.tooltip) {
             (Some(t), _) if !t.text().is_empty() => t.text().to_string(),
@@ -380,6 +382,7 @@ impl<'a> Btn<'a> {
                 } else if g.size().x > max_w + 0.5 {
                     // довгий текст: обрізаємо з трикрапкою
                     let text = self.text.as_ref().map(|t| t.text().to_string()).unwrap_or_default();
+                    elided = Some(text.clone());
                     let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), fg);
                     job.wrap = egui::text::TextWrapping::truncate_at_width(max_w.max(10.0));
                     let g2 = ui.fonts(|f| f.layout_job(job));
@@ -389,8 +392,10 @@ impl<'a> Btn<'a> {
                 }
             }
         }
-        match self.tooltip {
-            Some(t) if !t.is_empty() && !self.quiet => resp.on_hover_text(t),
+        match (self.tooltip, elided) {
+            (Some(t), Some(full)) if !t.is_empty() && !self.quiet => resp.on_hover_text(format!("{full}\n{t}")),
+            (Some(t), None) if !t.is_empty() && !self.quiet => resp.on_hover_text(t),
+            (_, Some(full)) => resp.on_hover_text(full),
             _ => resp,
         }
     }
@@ -940,7 +945,7 @@ pub fn select<T: PartialEq + Clone>(
     ui.allocate_ui(vec2(width, CONTROL_H), |ui| {
         ui.set_max_width(width);
         let c = egui::ComboBox::from_id_salt(id)
-            .selected_text(RichText::new(current).size(FS_MD))
+            .selected_text(RichText::new(&current).size(FS_MD))
             .width(width)
             .truncate()
             .height(360.0)
@@ -953,6 +958,11 @@ pub fn select<T: PartialEq + Clone>(
                     }
                 }
             });
+        // вибране значення обрізане трикрапкою (поле вужче за текст + стрілку) — повний текст у підказці
+        if text_width(ui, &current, font(FS_MD)) > width - 2.0 * ui.spacing().button_padding.x - ui.spacing().icon_width
+        {
+            c.response.clone().on_hover_text(&current);
+        }
         link_label(ui, &c.response);
     });
     changed

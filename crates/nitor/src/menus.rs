@@ -473,11 +473,14 @@ impl App {
                         for it in &menu.items {
                             match it {
                                 Item::Title(t) => {
-                                    let (r, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
+                                    let (r, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
                                     let mut job =
                                         egui::text::LayoutJob::simple_singleline(t.clone(), font(FS_SM), MUTED);
                                     job.wrap = egui::text::TextWrapping::truncate_at_width(w - 2.0 * S2);
                                     let g = ui.fonts(|f| f.layout_job(job));
+                                    if g.elided {
+                                        resp.on_hover_text(t);
+                                    }
                                     ui.painter().galley(pos2(r.left() + S2, r.center().y - g.size().y / 2.0), g, MUTED);
                                 }
                                 Item::Sep => {
@@ -574,6 +577,7 @@ impl App {
                                     );
                                     job.wrap = egui::text::TextWrapping::truncate_at_width(w - 16.0 - 3.0 * S2 - kw);
                                     let g = ui.fonts(|f| f.layout_job(job));
+                                    let resp = if g.elided { resp.on_hover_text(label) } else { resp };
                                     ui.painter().galley(
                                         pos2(r.left() + 2.0 * S2 + 16.0, r.center().y - g.size().y / 2.0),
                                         g,
@@ -591,7 +595,6 @@ impl App {
                                     if resp.clicked() {
                                         chosen = Some(act.clone());
                                     }
-                                    if !*disabled {}
                                 }
                             }
                         }
