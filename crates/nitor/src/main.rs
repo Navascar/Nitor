@@ -423,7 +423,14 @@ impl App {
         });
         for (key, mods, repeat) in events {
             let Some(combo) = hotkeys::combo(key, mods) else { continue };
-            let Some(action) = hotkeys::action_for(&self.v.hotkeys, &combo) else { continue };
+            let Some(action) = hotkeys::action_for(&self.v.hotkeys, &combo) else {
+                // стрілки без прив'язки — перехід між приладами (коли фокус ні на чому: плитка плану й
+                // палітра мають на стрілки свої дії)
+                if mods.is_none() && ctx.memory(|m| m.focused().is_none()) {
+                    self.arrow_select(key);
+                }
+                continue;
+            };
             if repeat && action != "undo" && action != "redo" {
                 continue;
             }
@@ -435,7 +442,7 @@ impl App {
                 self.flash_color(app::FLASH_WHITE, app::FlashHold::Key(key));
                 continue;
             }
-            // Esc під час редагування вигляду — закінчити його (з підтвердженням), але не одразу після
+            // Esc під час редагування вигляду — закінчити його (змінений вигляд — з питанням, чи зберегти), але не одразу після
             // іншого Esc: затиснута чи двічі натиснута клавіша не відкриває питання випадково. Програму Esc
             // не закриває (для цього хрестик чи Alt+F4): Esc і Enter підряд не мають гасити світло на виступі.
             if action == "selectNone" {
@@ -443,14 +450,7 @@ impl App {
                 self.esc_t = now;
                 if self.layout_edit {
                     if calm {
-                        let text = "Ширина й порядок стовпців збережуться так, як є зараз.";
-                        self.ui_dlg = Some(dialogs::UiDlg::confirm(
-                            "Закінчити редагування вигляду?",
-                            text,
-                            "Готово",
-                            false,
-                            Act::EndLayoutEdit,
-                        ));
+                        self.act(ctx, Act::AskEndLayoutEdit);
                     }
                     continue;
                 }
@@ -480,7 +480,7 @@ impl App {
                         "libtab" => self.open_settings(Some(dialogs::Tab::Library)),
                         "schedule" => self.open_settings(Some(dialogs::Tab::Schedule)),
                         "about" => self.open_settings(Some(dialogs::Tab::About)),
-                        "edit" => self.layout_edit = true,
+                        "edit" => self.act(ctx, Act::StartLayoutEdit),
                         "output" => self.open_settings(Some(dialogs::Tab::Output)),
                         "access" => self.open_settings(Some(dialogs::Tab::Access)),
                         "add" => self.open_add(),

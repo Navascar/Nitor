@@ -8,9 +8,9 @@ colors:
   surface: "#171a21"        # SURFACE — верхня панель, вікна, меню
   raised: "#1f232c"         # RAISED — плитки, поля, кнопки
   ink-deep: "#0b0d10"       # INK — «вимкнене» світло, тло монітора, текст на світлих кольорах
-  hairline: "#2b303b"       # LINE
-  hairline-strong: "#3d4452" # LINE_STRONG — рамка під мишею
-  field-border: "#707888"   # LINE_FIELD — межа полів, ≥ 3:1 на всіх тлах
+  hairline: "#262b35"       # LINE
+  hairline-strong: "#353b47" # LINE_STRONG — рамка під мишею
+  field-border: "#666e7d"   # LINE_FIELD — межа полів, ≥ 3:1 на всіх тлах
   ink: "#e6e8ee"            # TEXT
   ink-muted: "#b0b6c2"      # MUTED — ≥ 4.5:1 на всіх тлах, APCA Lc ≥ 60
   primary: "#4f8cff"        # ACCENT — рамки, текст і лінії вибору, фокус

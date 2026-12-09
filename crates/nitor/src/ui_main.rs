@@ -142,7 +142,7 @@ impl App {
         if !self.layout_edit {
             let tip = "Змінити вигляд головного екрана";
             if self.title_icon(ui, "edit", "edit", "Змінити вигляд", Kind::Ghost, None, tip).clicked() {
-                self.layout_edit = true;
+                self.act(ui.ctx(), Act::StartLayoutEdit);
             }
             return;
         }
@@ -150,7 +150,7 @@ impl App {
         let done = if c { icon_btn("check") } else { btn("Готово").icon("check") };
         if done.primary().tip("Готово: закінчити редагування вигляду").show(ui).clicked()
         {
-            self.layout_edit = false;
+            self.act(ui.ctx(), Act::AskEndLayoutEdit);
         }
         let reset = if c { icon_btn("reset") } else { btn("Скинути вигляд").icon("reset") };
         if reset.kind(Kind::Ghost).tip("Скинути вигляд: стандартні ширина й порядок стовпців").show(ui).clicked()
@@ -847,28 +847,32 @@ impl App {
     // --------------------------------------------------------------- прилади --
     /// Пояснення для новачка біля назви панелі (знак «?»).
     fn panel_help(title: &str) -> Option<&'static str> {
-        // «Колір» і «Ефекти» зрозумілі з назви — без «?»; тут лише те, чого не видно на екрані
+        // пояснення розділу: що це і навіщо, а не перелік клавіш
         Some(match title {
             "Прилади" => {
-                "Shift або рамка мишею — вибрати кілька, Ctrl+A — усі. Колір і ефекти діють на вибрані, а якщо нічого \
-                 не вибрано — на всі. Подвійний клік — властивості, права кнопка — меню. «План» розставляє прилади, \
-                 як на сцені, щоб ефекти бігли зліва направо чи від центру."
+                "Ваші прожектори, по плитці на кожен. Тут вибирають, якими приладами керувати: колір і ефекти діють \
+                 на вибрані, а якщо нічого не вибрано — на всі. «План» показує прилади так, як вони стоять на сцені."
+            }
+            "Колір" => {
+                "Ручне керування світлом: тут задають колір і яскравість вибраних приладів. Цей колір прилади світять, \
+                 доки не ввімкнете ефект чи сцену."
+            }
+            "Ефекти" => {
+                "Автоматичні зміни світла: веселка, біжучий вогник, мерехтіння тощо. Ефект грає на вибраних \
+                 приладах сам, без вашої участі, і може йти в такт музиці."
             }
             "Сцени" => {
-                "Сцена запам'ятовує кольори приладів, з галочкою — ще й ефект. Клік вмикає сцену плавно, за «Час \
-                 переходу». Alt + утримання — сцена світить, поки тримаєте."
+                "Збережені стани світла: кольори приладів і, за бажанням, ефект. Потрібні, щоб на виступі одним \
+                 кліком повернути заздалегідь налаштоване світло."
             }
-            "Кольори" => {
-                "Клік вмикає колір на вибраних приладах (або на всіх) і зупиняє на них ефект. Alt + утримання — колір \
-                 світить, поки тримаєте."
-            }
+            "Кольори" => "Готові кольори: один клік фарбує прилади цим кольором, без жодних налаштувань.",
             "Групи" => {
-                "Клік вибирає прилади групи, Shift + клік додає їх до вибраних. Створити групу — кнопкою «Група» над \
-                 приладами."
+                "Збережені набори приладів, наприклад «Ліва стійка» чи «Задник». Потрібні, щоб швидко вибирати ті \
+                 самі прилади, не клацаючи кожен."
             }
             "Пресети" => {
-                "Вбудовані програми вибраного прожектора: він сам змінює кольори, Nitor лише вибирає програму. \
-                 Назад до свого кольору — клік по кольору вище."
+                "Вбудовані програми самого прожектора: він сам змінює кольори, а Nitor лише вмикає вибрану програму. \
+                 Корисно, коли потрібна програма приладу, а не ефект Nitor."
             }
             _ => return None,
         })
@@ -1370,6 +1374,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H_SM);
             widgets::h2(ui, "Колір");
+            widgets::help(ui, Self::panel_help("Колір").unwrap_or_default());
         });
         ui.add_space(S3 - S2);
         self.color_pane(ui);
@@ -2378,7 +2383,7 @@ impl App {
             ui.label(widgets::muted("Палітра"));
             widgets::help(
                 ui,
-                "Кольори, якими грає ефект. Кнопка «+» додає поточний колір, клік по кольору прибирає його. Без палітри ефект бере власний колір кожного приладу.",
+                "Набір кольорів, з яких складається ефект. Без палітри ефект бере власний колір кожного приладу.",
             );
             ui.add_space(S1);
             let mut remove = None;
@@ -2406,11 +2411,16 @@ impl App {
                 }
                 if armed {
                     ui.painter().rect_filled(r, radius(R_SM), alpha(INK, 0.6));
-                    nitor_ui::icons::image("x", 14.0, WHITE).paint_at(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)));
+                    nitor_ui::icons::image("x", 14.0, WHITE)
+                        .paint_at(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)));
                 }
                 widgets::focus_ring(ui, &resp, r, R_SM);
                 let focused = resp.has_focus();
-                let tip = if armed { "Клацніть ще раз, щоб прибрати" } else { "Прибрати з палітри" };
+                let tip = if armed {
+                    "Клацніть ще раз, щоб прибрати"
+                } else {
+                    "Прибрати з палітри"
+                };
                 if resp.on_hover_text(tip).clicked() {
                     if armed {
                         remove = Some(i);
@@ -2438,7 +2448,7 @@ impl App {
             changed |= widgets::switch(ui, &mut self.eff.by_seg, "По сегментах").changed();
             widgets::help(
                 ui,
-                "Ефект біжить уздовж сегментів LED-бару (кожен сегмент — як окремий прилад), а не лише від приладу до приладу.",
+                "Для LED-барів: ефект біжить уздовж сегментів бару, ніби кожен сегмент — окремий прилад.",
             );
         });
         ui.add_space(S3 - S2);
@@ -2447,7 +2457,7 @@ impl App {
             widgets::field_label(ui, "Порядок приладів");
             widgets::help(
                 ui,
-                "У якій послідовності ефект іде по приладах: за адресами DMX або за місцем на плані сцени (перемикач «Сітка / План» над приладами).",
+                "Послідовність, у якій ефект проходить по приладах: за адресами DMX або за їхнім місцем на плані сцени.",
             );
         });
         use nitor_core::effects::Order;
@@ -2463,7 +2473,7 @@ impl App {
             changed |= widgets::switch(ui, &mut self.eff.beat, "У такт музиці").changed();
             widgets::help(
                 ui,
-                "Ефект крокує в такт музиці. Темп береться зі звуку комп'ютера, мікрофона, VirtualDJ або з тапу (клавіша T).",
+                "Прив'язує ефект до музики: він крокує на кожен удар. Темп береться зі звуку комп'ютера, мікрофона, VirtualDJ або з тапу.",
             );
         });
         if self.eff.beat {
@@ -2583,14 +2593,16 @@ impl App {
                 bold(FS_MD),
                 TEXT,
             );
-            let tw = 16.0 + widgets::text_width(ui, "DMX-монітор", bold(FS_MD));
-            ui.painter().text(
-                pos2(r.left() + tw + S2, r.center().y),
-                Align2::LEFT_CENTER,
-                format!("Відправлено кадрів: {frames}"),
-                font(FS_SM),
-                MUTED,
-            );
+            if open {
+                let tw = 16.0 + widgets::text_width(ui, "DMX-монітор", bold(FS_MD));
+                ui.painter().text(
+                    pos2(r.left() + tw + S2, r.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("Відправлено кадрів: {frames}"),
+                    font(FS_SM),
+                    MUTED,
+                );
+            }
             if resp.clicked() {
                 self.monitor_open = !self.monitor_open;
             }
@@ -2828,17 +2840,18 @@ fn ui_alt(r: &egui::Response) -> bool {
 
 /// Кнопка панелі вікна (як «Згорнути» в інсталяторі): значок малюється сам. `true` — натиснуто.
 /// Кнопка вікна Windows. Як у стандартних вікнах, у неї влучає миша, уперта у верхній край екрана
-/// (а в «Закрити» — і в правий): ціль сягає країв вікна, кнопка трохи вища за решту заголовка.
+/// (а в «Закрити» — і в правий): ціль сягає країв вікна, а сама кнопка стоїть в одну лінію з рештою заголовка.
 fn window_button(ui: &mut Ui, tip: &str, close: bool, paint: impl FnOnce(&Ui, Pos2, bool)) -> bool {
     let screen = ui.ctx().screen_rect();
     let (slot, _) = ui.allocate_exact_size(vec2(CONTROL_H + S1, ui.available_height()), Sense::hover());
-    let mut hit = Rect::from_x_y_ranges(slot.x_range(), screen.top()..=slot.top() + CONTROL_H + S3);
+    // кнопка — посередині панелі, як інші; натискається й угорі аж до краю екрана
+    let r = Rect::from_center_size(slot.center(), vec2(CONTROL_H, CONTROL_H));
+    let mut hit = Rect::from_x_y_ranges(slot.x_range(), screen.top()..=r.bottom());
     if close {
         hit.max.x = screen.right();
     }
     let resp = ui.interact(hit, Id::new(("window-btn", close, tip == "Згорнути")), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
-    let r = Rect::from_center_size(pos2(slot.center().x, hit.center().y), vec2(CONTROL_H, CONTROL_H));
     let p = ui.painter();
     if resp.hovered() {
         p.rect_filled(r, radius(R_MD), if close { DANGER_STRONG } else { RAISED });

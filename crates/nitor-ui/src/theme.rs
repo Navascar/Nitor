@@ -11,10 +11,10 @@ pub const BG: Color32 = Color32::from_rgb(0x0f, 0x11, 0x15);
 pub const SURFACE: Color32 = Color32::from_rgb(0x17, 0x1a, 0x21);
 /// плитки, поля, кнопки
 pub const RAISED: Color32 = Color32::from_rgb(0x1f, 0x23, 0x2c);
-pub const LINE: Color32 = Color32::from_rgb(0x2b, 0x30, 0x3b);
-pub const LINE_STRONG: Color32 = Color32::from_rgb(0x3d, 0x44, 0x52);
+pub const LINE: Color32 = Color32::from_rgb(0x26, 0x2b, 0x35);
+pub const LINE_STRONG: Color32 = Color32::from_rgb(0x35, 0x3b, 0x47);
 /// межа полів вводу, списків і чекбоксів: ≥ 3:1 на BG, SURFACE і RAISED (WCAG 1.4.11)
-pub const LINE_FIELD: Color32 = Color32::from_rgb(0x70, 0x78, 0x88);
+pub const LINE_FIELD: Color32 = Color32::from_rgb(0x66, 0x6e, 0x7d);
 pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xee);
 /// ≥ 4.5:1 на BG, SURFACE і RAISED (WCAG 2); APCA Lc ≥ 60 — читається й дрібний текст на темному
 pub const MUTED: Color32 = Color32::from_rgb(0xb0, 0xb6, 0xc2);

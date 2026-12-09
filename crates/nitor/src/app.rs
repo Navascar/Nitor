@@ -200,7 +200,11 @@ pub enum Act {
     /// Сховати знаки «?» з поясненнями.
     HideHelp,
     /// Закінчити редагування вигляду головного екрана.
+    StartLayoutEdit,
+    /// «Готово» чи Esc: змінений вигляд — спитати, зберегти чи ні
+    AskEndLayoutEdit,
     EndLayoutEdit,
+    DiscardLayoutEdit,
     CheckUpdate,
     OpenUpdate,
     OpenSettings(Option<crate::dialogs::Tab>),
@@ -257,6 +261,8 @@ pub struct App {
     pub monitor_open: bool,
     /// редагування вигляду головного екрана (олівець): ширина й порядок стовпців
     pub layout_edit: bool,
+    /// вигляд до редагування: до нього повертає «Не зберігати»
+    pub layout_was: Prefs,
     /// ширина стовпців, поки тягнуть межу (у налаштування — коли відпустили)
     pub col_live: Option<std::collections::BTreeMap<String, f32>>,
     /// анімація обміну стовпців: коли почали і де стовпці були до того
@@ -366,6 +372,7 @@ impl App {
             scene_fade: 1.0,
             monitor_open: false,
             layout_edit: false,
+            layout_was: Prefs::default(),
             col_live: None,
             col_anim: None,
             side_anim: None,
@@ -590,6 +597,46 @@ impl App {
 
     pub fn select_only(&mut self, id: &str) {
         self.sel = vec![id.to_string()];
+    }
+
+    /// Стрілки на вкладці «Прилади»: ← → — попередній і наступний прилад, ↑ ↓ — найближчий у ряду вище
+    /// чи нижче. Нічого не вибрано — будь-яка стрілка вибирає перший прилад.
+    pub fn arrow_select(&mut self, key: egui::Key) {
+        use egui::Key::*;
+        if !matches!(key, ArrowLeft | ArrowRight | ArrowUp | ArrowDown) {
+            return;
+        }
+        let ids: Vec<String> = self.v.show.fixtures.iter().map(|f| f.id.clone()).collect();
+        let cur = self.sel.last().and_then(|s| s.split('#').next()).and_then(|id| ids.iter().position(|x| x == id));
+        let Some(i) = cur else {
+            if let Some(first) = ids.first() {
+                self.select_only(first);
+            }
+            return;
+        };
+        let next = match key {
+            ArrowLeft => i.checked_sub(1),
+            ArrowRight => Some(i + 1).filter(|n| *n < ids.len()),
+            _ => {
+                // за розташуванням плиток з останнього кадру: ближчий по вертикалі, далі — по горизонталі
+                let rect = |id: &str| self.tile_rects.iter().find(|(t, _)| t == id).map(|(_, r)| *r);
+                let Some(from) = rect(&ids[i]) else { return };
+                let down = key == ArrowDown;
+                ids.iter()
+                    .enumerate()
+                    .filter_map(|(n, id)| Some((n, rect(id)?)))
+                    .filter(|(_, r)| if down { r.top() >= from.bottom() } else { r.bottom() <= from.top() })
+                    .min_by(|(_, a), (_, b)| {
+                        let d =
+                            |r: &egui::Rect| ((r.center().y - from.center().y).abs(), (r.left() - from.left()).abs());
+                        d(a).partial_cmp(&d(b)).unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(n, _)| n)
+            }
+        };
+        if let Some(n) = next {
+            self.select_only(&ids[n]);
+        }
     }
 
     /// «Зменшити рух» діє: власний вибір, а без нього — як у системі.
@@ -1071,7 +1118,38 @@ impl App {
                 _ => p.blackout_fade = v,
             }),
             Act::FlashConfig(r) => self.flash_cfg = Some(r),
+            Act::StartLayoutEdit => {
+                self.layout_was = self.v.prefs.clone();
+                self.layout_edit = true;
+            }
+            Act::AskEndLayoutEdit => {
+                let (now, was) = (&self.v.prefs, &self.layout_was);
+                if (&now.columns, &now.col_width, now.scenes_first) == (&was.columns, &was.col_width, was.scenes_first)
+                {
+                    self.layout_edit = false;
+                } else {
+                    let mut d = UiDlg::confirm(
+                        "Зберегти зміни вигляду?",
+                        "Ширину й порядок стовпців змінено.",
+                        "Зберегти",
+                        false,
+                        Act::EndLayoutEdit,
+                    );
+                    d.alt = Some(("Не зберігати".into(), Act::DiscardLayoutEdit));
+                    self.ui_dlg = Some(d);
+                }
+            }
             Act::EndLayoutEdit => self.layout_edit = false,
+            Act::DiscardLayoutEdit => {
+                self.layout_edit = false;
+                self.col_anim = Some((ctx.input(|i| i.time), self.col_rects.clone()));
+                let was = self.layout_was.clone();
+                self.set_prefs(|p| {
+                    p.columns = was.columns;
+                    p.col_width = was.col_width;
+                    p.scenes_first = was.scenes_first;
+                });
+            }
             Act::HideHelp => {
                 self.set_prefs(|p| p.hide_help = true);
                 self.toast("Підказки сховано. Повернути їх можна в Налаштуваннях, на вкладці «Загальні»", true);
