@@ -58,6 +58,22 @@ jobs:
           cargo build --release -p nitor-setup
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target\release\Nitor-Setup.exe Nitor-Setup.exe
+      # Програма запускає оновлення лише з дійсним підписом. Без секрету чи з чужим ключем реліз не виходить.
+      - name: Підпис Nitor-Setup.exe
+        if: steps.ver.outputs.exists == 'false'
+        shell: bash
+        env:
+          NITOR_SIGN_KEY: ${{ secrets.NITOR_SIGN_KEY }}
+        run: |
+          [ -n "$NITOR_SIGN_KEY" ] || { echo "::error::Немає секрету NITOR_SIGN_KEY — реліз без підпису не випускаємо"; exit 1; }
+          trap 'rm -f key.pem setup.sha256' EXIT
+          printf '%s\n' "$NITOR_SIGN_KEY" > key.pem
+          PUB=$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \r\n')
+          [ "$PUB" = "$(tr -d ' \r\n' < assets/update-key.hex)" ] ||
+            { echo "::error::NITOR_SIGN_KEY не збігається з assets/update-key.hex"; exit 1; }
+          openssl dgst -sha256 -binary Nitor-Setup.exe > setup.sha256
+          openssl pkeyutl -sign -inkey key.pem -rawin -in setup.sha256 -out Nitor-Setup.exe.sig
+          [ "$(wc -c < Nitor-Setup.exe.sig)" -eq 64 ] || { echo "::error::Підпис не створено"; exit 1; }
       - name: Реліз
         if: steps.ver.outputs.exists == 'false'
         shell: bash
@@ -66,5 +82,5 @@ jobs:
         run: |
           NOTES=$(awk -v v="## ${{ steps.ver.outputs.version }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
           [ -z "$NOTES" ] && NOTES="Nitor ${{ steps.ver.outputs.version }}"
-          gh release create "v${{ steps.ver.outputs.version }}" Nitor-Setup.exe \
+          gh release create "v${{ steps.ver.outputs.version }}" Nitor-Setup.exe Nitor-Setup.exe.sig \
             --title "Nitor ${{ steps.ver.outputs.version }}" --notes "$NOTES"
