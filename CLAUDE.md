@@ -8,10 +8,10 @@ Rust (Cargo workspace), інтерфейс на egui/eframe (рушій малю
 
 - `crates/nitor-core` — рушій без інтерфейсу: `engine.rs` (стан, команди, undo/redo, сцени, рендер), `fixtures.rs`
   (профілі, рендер приладу), `effects.rs`, `scene_file.rs` (`.nitor`), `config.rs` (`config.json` версії 2),
-  `library.rs` (вбудована бібліотека моделей), `userdata.rs` (вибіркове видалення даних), `outputs/` (uDMX через rusb,
+  `library.rs` (вбудована бібліотека моделей), `timeline.rs` (шоу під музику: доріжки й блоки), `userdata.rs` (вибіркове видалення даних), `outputs/` (uDMX через rusb,
   Enttec/Open DMX через serialport, Art-Net, sACN, симулятор; потік відправки з паузою на порожньому кадрі).
 - `crates/nitor` — програма: `app.rs` (стан інтерфейсу, дії `Act`), `ui_main.rs` (головне вікно), `dialogs.rs` (вікна),
-  `menus.rs` (контекстні меню), `hotkeys.rs`, `splash.rs` (вікно запуску), `update.rs` (GitHub Releases),
+  `menus.rs` (контекстні меню), `show.rs` (вікно «Шоу під музику»), `player.rs` (пісня: symphonia + WASAPI), `hotkeys.rs`, `splash.rs` (вікно запуску), `update.rs` (GitHub Releases),
   `core.rs` (потік рушія 40 кадрів/с), `winshell.rs` (одна копія, події `Local\Nitor.Show` / `Local\Nitor.Quit`),
   `already.rs` (попередження другої копії; знімок — `NITOR_SCREENSHOT_ALREADY=1`).
 - `crates/nitor-ui` — дизайн-система: `theme.rs` (токени), `widgets.rs` (кнопки, повзунки, поля), `icons.rs`.
@@ -31,7 +31,7 @@ cargo run -p nitor -- --config /tmp/cfg.json             # програма з �
 
 Перевірка вигляду без Windows: `NITOR_HOME=<тека> NITOR_SCREENSHOT=знімок.png [NITOR_SCREENSHOT_ACTS=selectAll,settings]
 xvfb-run -a ./target/debug/nitor` — програма зберігає знімок вікна й закривається (дії: `settings`, `patch`, `keys`, `midi`, `vdj`, `remote`, `libtab`, `schedule`, `about`, `edit`, `output`, `access`,
-`add`, `library`, `props`, `close`, `monitor`, `menu`, `flash`, `flashmenu`, `delete`, `undo`, `scene`). Вікно запуску — `NITOR_SCREENSHOT_SPLASH=1`; фальшивий реліз —
+`add`, `library`, `props`, `close`, `monitor`, `menu`, `flash`, `flashmenu`, `delete`, `undo`, `scene`, `show`). Вікно запуску — `NITOR_SCREENSHOT_SPLASH=1`; фальшивий реліз —
 `NITOR_UPDATE_API=<файл latest.json> NITOR_UPDATE_ALLOW=1`. Інсталятор знімається так само (`NITOR_SCREENSHOT`).
 
 ## Правила

@@ -527,6 +527,10 @@ pub enum Command {
     /// Новий PIN режиму оператора; порожній — без PIN.
     SetPin(String),
     SetPrefs(Prefs),
+    /// Шоу під музику: блоки світла (`None` — прибрати). Не зберігається.
+    SetTimeline(Option<crate::timeline::Timeline>),
+    /// Шоу грає: момент годинника рушія, коли в пісні був 0 с; `None` — пауза чи стоп.
+    TimelineClock(Option<f64>),
 }
 
 impl Command {
@@ -572,6 +576,8 @@ impl Command {
             Command::Operator { .. } => "operator",
             Command::SetPin(_) => "set_pin",
             Command::SetPrefs(_) => "set_prefs",
+            Command::SetTimeline(_) => "set_timeline",
+            Command::TimelineClock(_) => "timeline_clock",
         }
     }
 
@@ -596,6 +602,8 @@ impl Command {
                 | Command::SetRemote(_)
                 | Command::Operator { .. }
                 | Command::SetPin(_)
+                | Command::SetTimeline(_)
+                | Command::TimelineClock(_)
         )
     }
 
@@ -715,6 +723,9 @@ pub struct Engine {
     pub pin: Option<String>,
     /// Власні гарячі клавіші: дія → комбінації; стандартні — в інтерфейсі.
     pub hotkeys: IndexMap<String, Vec<String>>,
+    /// Шоу під музику і момент, коли в пісні був 0 с (поки грає). Не зберігаються.
+    pub timeline: Option<crate::timeline::Timeline>,
+    pub timeline_t0: Option<f64>,
     /// Повідомлення для інтерфейсу про проблему з налаштуваннями.
     pub load_warning: Option<String>,
     pub universe: [u8; DMX_CHANNELS],
@@ -790,6 +801,8 @@ impl Engine {
             operator: false,
             pin: None,
             hotkeys: IndexMap::new(),
+            timeline: None,
+            timeline_t0: None,
             load_warning: None,
             universe: [0; DMX_CHANNELS],
             raw: BTreeMap::new(),
@@ -952,8 +965,15 @@ impl Engine {
         }
         let no_undo = cmd.no_undo();
         // удари, «Спалах» і тест каналів не зберігаються — файл налаштувань не переписуємо
-        let persist =
-            !matches!(cmd, Command::Beat(_) | Command::Flash(_) | Command::RawSet { .. } | Command::RawClear(_));
+        let persist = !matches!(
+            cmd,
+            Command::Beat(_)
+                | Command::Flash(_)
+                | Command::RawSet { .. }
+                | Command::RawClear(_)
+                | Command::SetTimeline(_)
+                | Command::TimelineClock(_)
+        );
         let prev = self.show.effect.clone();
         let recalled = match &cmd {
             Command::RecallScene { name, .. } => Some(name.clone()),
@@ -1152,6 +1172,8 @@ impl Engine {
             }
             Command::Flash(src) => self.flash_cmd(src, now)?,
             Command::Beat(at) => self.tempo.beat(at),
+            Command::SetTimeline(t) => self.timeline = t.map(|t| t.check()).transpose()?,
+            Command::TimelineClock(t0) => self.timeline_t0 = t0.filter(|t| t.is_finite()),
             Command::SetAudio(a) => self.audio = a,
             Command::SetMidi(m) => self.midi = crate::midi::check(m)?,
             Command::SetSchedule(s) => self.schedule = crate::schedule::check(s)?,
@@ -1641,6 +1663,21 @@ impl Engine {
         }
     }
 
+    /// Стан кожного приладу в момент `now`, поки грає шоу під музику.
+    fn timeline_frame(&self, now: f64) -> Option<IndexMap<String, Fixture>> {
+        let (tl, t0) = (self.timeline.as_ref()?, self.timeline_t0?);
+        let t = now - t0;
+        let frame = self.show.fixtures.iter().map(|f| {
+            let b = tl.at(&f.id, t);
+            let c = b.map_or(Rgb::BLACK, |b| b.color);
+            let dimmer = b.map_or(0, |b| ((b.level.min(100) as u32 * 255 + 50) / 100) as u8);
+            let fx =
+                Fixture { r: c.0, g: c.1, b: c.2, w: 0, a: 0, uv: 0, dimmer, segs: None, preset: None, ..f.clone() };
+            (f.id.clone(), fx)
+        });
+        Some(frame.collect())
+    }
+
     /// Плавний перехід, що зараз іде (сцена чи «Очистити»): початок і тривалість за годинником рушія.
     pub fn fade_window(&self) -> Option<(f64, f64)> {
         self.fade.as_ref().map(|f| (f.start, f.dur))
@@ -1697,11 +1734,14 @@ impl Engine {
         let level = self.light_level(now);
         let master = level * self.show.master as f64 / 255.0;
         let programs = programs();
+        let show = self.timeline_frame(now);
         for fx in &self.show.fixtures {
             let Some(channels) = self.show.profiles.get(&fx.profile) else { continue };
             // «Спалах» перекриває стан приладу, ефект і майстер (але не Blackout)
             let over = self.flash.get(&fx.id);
-            let fx = over.unwrap_or(fx);
+            // шоу під музику: прилад світить блоком шоу (або темний між блоками), без ефекту
+            let in_show = if over.is_none() { show.as_ref().map(|s| &s[&fx.id]) } else { None };
+            let fx = over.or(in_show).unwrap_or(fx);
             // «Спалах» з частотою мерехтить: половину періоду світить, половину — темно
             let flash_on =
                 self.prefs.flash_rate <= 0.0 || ((now - self.flash_t0) * self.prefs.flash_rate).fract() < 0.5;
@@ -1733,7 +1773,7 @@ impl Engine {
                 .map(|k| {
                     let c = fx.seg_color(k);
                     match pixel.get(&(fx.id.as_str(), k)) {
-                        Some(&p) if over.is_none() => {
+                        Some(&p) if over.is_none() && in_show.is_none() => {
                             let c = effect_color(eff, p, count, t, unfold, c);
                             pulse.map_or(c, |k| c.scaled(k))
                         }

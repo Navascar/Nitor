@@ -302,6 +302,10 @@ impl App {
         if self.title_icon(ui, "settings", "settings", s, Kind::Ghost, key, s).clicked() {
             self.open_settings(None);
         }
+        let s = "Шоу під музику";
+        if self.title_icon(ui, "show", "music", s, Kind::Ghost, None, s).clicked() {
+            self.open_show();
+        }
         let s = "Режим оператора";
         if self.title_icon(ui, "lock", "lock", s, Kind::Ghost, None, s).clicked() {
             self.act(ui.ctx(), Act::AskOperator);

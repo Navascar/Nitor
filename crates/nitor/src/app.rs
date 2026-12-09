@@ -299,6 +299,8 @@ pub struct App {
     pub props: Option<PropsState>,
     pub upd_dlg: bool,
     pub ui_dlg: Option<UiDlg>,
+    /// вікно «Шоу під музику»
+    pub show_ed: Option<crate::show::ShowState>,
     pub menu: Option<MenuState>,
     /// меню, запитане в цьому кадрі (найглибший елемент — першим)
     pub pending_menu: Option<Vec<crate::menus::Item>>,
@@ -397,6 +399,7 @@ impl App {
             props: None,
             upd_dlg: false,
             ui_dlg: None,
+            show_ed: None,
             menu: None,
             pending_menu: None,
             udmx_devices: vec![],

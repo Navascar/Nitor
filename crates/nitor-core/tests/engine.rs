@@ -1007,3 +1007,24 @@ fn deleting_several_fixtures_is_one_undo_step() {
     ok(&mut e, Command::Undo);
     assert_eq!(e.show.fixtures.len(), 3, "одне скасування повертає обидва прилади");
 }
+
+#[test]
+fn timeline_drives_fixtures_while_playing() {
+    use nitor_core::timeline::{Block, Timeline};
+    let mut e = Engine::new();
+    let a = add(&mut e, "RGB (3 кан.)", 1);
+    let b = add(&mut e, "RGB (3 кан.)", 4);
+    ok(&mut e, hex(&[&a, &b], "#00ff00"));
+    ok(&mut e, effect(EffectKind::Rainbow, &[&a, &b]));
+    let mut tl = Timeline::default();
+    tl.put(&a, Block { start: 1.0, len: 1.0, level: 50, color: Rgb(255, 0, 0) });
+    ok(&mut e, Command::SetTimeline(Some(tl)));
+    // шоу ще не грає — прилади як були
+    assert_ne!(&e.render(11.5)[0..6], &[0; 6]);
+    ok(&mut e, Command::TimelineClock(Some(10.0)));
+    // 1,5 с пісні: перший — блок (червоний 50 %), другий — темно; ефект не втручається
+    assert_eq!(&e.render(11.5)[0..6], &[128, 0, 0, 0, 0, 0]);
+    assert_eq!(&e.render(12.5)[0..6], &[0; 6]);
+    ok(&mut e, Command::TimelineClock(None));
+    assert_ne!(&e.render(11.5)[0..6], &[0; 6]);
+}

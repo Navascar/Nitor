@@ -17,7 +17,9 @@ mod menus;
 mod midi;
 mod os2l;
 mod paths;
+mod player;
 mod remote;
+mod show;
 mod splash;
 
 mod ui_main;
@@ -480,6 +482,7 @@ impl App {
                         "libtab" => self.open_settings(Some(dialogs::Tab::Library)),
                         "schedule" => self.open_settings(Some(dialogs::Tab::Schedule)),
                         "about" => self.open_settings(Some(dialogs::Tab::About)),
+                        "show" => self.open_show(),
                         "edit" => self.act(ctx, Act::StartLayoutEdit),
                         "output" => self.open_settings(Some(dialogs::Tab::Output)),
                         "access" => self.open_settings(Some(dialogs::Tab::Access)),

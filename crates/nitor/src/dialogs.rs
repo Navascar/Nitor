@@ -296,7 +296,7 @@ fn dialog_head(ui: &mut Ui, title: &str) -> bool {
     close
 }
 
-fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui)) -> bool {
+pub(crate) fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui)) -> bool {
     modal_with(ctx, id, width, dialog_frame(width), add)
 }
 
@@ -454,6 +454,9 @@ impl App {
         if self.ui_dlg.is_some() {
             self.ui_dialog(ctx);
         }
+        if self.show_ed.is_some() {
+            self.show_dialog(ctx);
+        }
     }
 
     pub fn any_dialog(&self) -> bool {
@@ -464,6 +467,7 @@ impl App {
             || self.modes.is_some()
             || self.upd_dlg
             || self.ui_dlg.is_some()
+            || self.show_ed.is_some()
     }
 
     // ---------------------------------------------------- підтвердження / ввід --
