@@ -2171,14 +2171,8 @@ impl App {
             paint_static_chip(ui, rr, c.hex, c.w.is_some_and(|w| w > 0), R_SM);
             ui.painter().rect_stroke(rr, radius(R_SM), Stroke::new(1.0_f32, rgba(0, 0, 0, 0.4)), StrokeKind::Inside);
             if let Some(k) = key {
-                // гаряча клавіша кольору — у куті плашки
-                ui.painter().text(
-                    rr.left_top() + vec2(S1 + 1.0, S1),
-                    Align2::LEFT_TOP,
-                    k,
-                    font(FS_SM),
-                    readable_text(c.hex),
-                );
+                // гаряча клавіша кольору — посередині плашки: у куті цифра налазила на заокруглення
+                ui.painter().text(rr.center(), Align2::CENTER_CENTER, k, font(FS_SM), readable_text(c.hex));
             }
             if resp.hovered() || resp.has_focus() {
                 ui.painter().rect_stroke(

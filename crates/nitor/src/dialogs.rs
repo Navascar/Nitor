@@ -945,7 +945,8 @@ impl App {
             }
             "artnet" | "sacn" => {
                 widgets::field_label(ui, "IP-адреса вузла");
-                if widgets::input(ui, &mut st.host, "Порожньо — broadcast / multicast", w).changed() {
+                if widgets::input(ui, &mut st.host, "Напр. 192.168.1.50; порожньо — усім у мережі", w).changed()
+                {
                     st.touched = true;
                 }
                 ui.add_space(S3 - S2);
