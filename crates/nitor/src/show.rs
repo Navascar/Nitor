@@ -13,7 +13,6 @@ use nitor_ui::widgets::{self, Kind, btn};
 use crate::app::App;
 use crate::player::{PEAK_S, Player, Song};
 
-const EXT: &str = "nitorshow";
 const LABEL_W: f32 = 150.0;
 const RULER_H: f32 = 22.0;
 const WAVE_H: f32 = 56.0;
@@ -22,8 +21,6 @@ const EDGE: f32 = 6.0;
 
 pub struct ShowState {
     pub tl: Timeline,
-    /// Файл шоу, з якого відкрито чи в який збережено.
-    file: Option<PathBuf>,
     song: Option<Song>,
     loading: Option<mpsc::Receiver<Result<Song, String>>>,
     player: Option<Player>,
@@ -60,13 +57,11 @@ enum Mode {
 
 /// Автозбереження шоу: відкривається наступного разу.
 fn auto_path() -> PathBuf {
-    nitor_core::app_dir().join(format!("show.{EXT}"))
+    nitor_core::app_dir().join("show.nitorshow")
 }
 
-fn read_show(path: &std::path::Path) -> Result<Timeline, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("не вдалося відкрити файл: {e}"))?;
-    let tl: Timeline = serde_json::from_str(&text).map_err(|_| "це не файл шоу Nitor".to_string())?;
-    tl.check().map_err(|e| e.to_string())
+fn read_show(path: &std::path::Path) -> Option<Timeline> {
+    serde_json::from_str::<Timeline>(&std::fs::read_to_string(path).ok()?).ok()?.check().ok()
 }
 
 fn fmt_time(t: f64) -> String {
@@ -79,7 +74,6 @@ impl ShowState {
         let tl = read_show(&auto_path()).unwrap_or_default();
         let mut s = ShowState {
             tl,
-            file: None,
             song: None,
             loading: None,
             player: None,
@@ -137,16 +131,6 @@ impl ShowState {
                 self.changed = true;
             }
         }
-    }
-
-    /// Зсунути вибраний блок (стрілки): на місці, де він опиниться, інші блоки обрізаються.
-    fn nudge(&mut self, dt: f64) {
-        let Some((fx, i)) = self.sel.clone() else { return };
-        let Some(b) = self.tl.lanes.get_mut(&fx).map(|l| l.remove(i)) else { return };
-        let b = Block { start: (b.start + dt).max(0.0), ..b };
-        self.tl.put(&fx, b);
-        self.select(&fx, b.start);
-        self.changed = true;
     }
 
     fn playing(&self) -> bool {
@@ -227,14 +211,9 @@ impl App {
         let mut close = false;
         let typing = ctx.wants_keyboard_input();
         if !typing {
-            let (space, del, left, right, shift) = ctx.input(|i| {
-                (
-                    i.key_pressed(egui::Key::Space),
-                    i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
-                    i.key_pressed(egui::Key::ArrowLeft),
-                    i.key_pressed(egui::Key::ArrowRight),
-                    i.modifiers.shift,
-                )
+            let (space, del) = ctx.input(|i| {
+                let del = i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace);
+                (i.key_pressed(egui::Key::Space), del)
             });
             if space {
                 self.play(&mut s);
@@ -248,13 +227,6 @@ impl App {
                         }
                     }
                 }
-            }
-            let step = if shift { 0.1 } else { 0.01 };
-            if left {
-                s.nudge(-step);
-            }
-            if right {
-                s.nudge(step);
             }
         }
         let w = ctx.screen_rect().width() - 2.0 * S5;
@@ -295,12 +267,6 @@ impl App {
             ui.label(RichText::new(format!("{song} · блоків: {}", s.tl.count())).size(FS_SM).color(MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 close = widgets::icon_btn("x").kind(Kind::Ghost).tip("Закрити").show(ui).clicked();
-                if btn("Зберегти шоу…").icon("download").show(ui).clicked() {
-                    self.save_show_as(s);
-                }
-                if btn("Відкрити шоу…").icon("folder").show(ui).clicked() {
-                    self.open_show_file(s);
-                }
                 if btn("Відкрити пісню…").icon("music").show(ui).clicked() {
                     let picked = rfd::FileDialog::new()
                         .set_title("Відкрити пісню")
@@ -316,50 +282,6 @@ impl App {
         });
         ui.add_space(S3);
         close
-    }
-
-    fn save_show_as(&mut self, s: &mut ShowState) {
-        let name = s.file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Зберегти шоу у файл")
-            .set_file_name(name.unwrap_or_else(|| format!("Шоу.{EXT}")))
-            .add_filter("Шоу Nitor", &[EXT])
-            .save_file()
-        else {
-            return;
-        };
-        match write_show(&path, &s.tl) {
-            Ok(()) => {
-                self.toast(&format!("Файл збережено: {}", path.display()), true);
-                s.file = Some(path);
-            }
-            Err(e) => self.toast(&format!("Не вдалося зберегти файл: {e}. Виберіть іншу теку"), false),
-        }
-    }
-
-    fn open_show_file(&mut self, s: &mut ShowState) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Відкрити шоу з файлу")
-            .add_filter("Шоу Nitor", &[EXT])
-            .add_filter("Усі файли", &["*"])
-            .pick_file()
-        else {
-            return;
-        };
-        match read_show(&path) {
-            Ok(tl) => {
-                let same_song = tl.audio == s.tl.audio;
-                s.tl = tl;
-                s.file = Some(path);
-                s.sel = None;
-                s.changed = true;
-                if !same_song {
-                    s.cursor = 0.0;
-                    s.load_song();
-                }
-            }
-            Err(e) => self.toast(&format!("Шоу не відкрито: {e}"), false),
-        }
     }
 
     /// Ліворуч: відтворення, патерни, вибраний блок, сітка.
@@ -454,7 +376,7 @@ impl App {
         widgets::slider_named(ui, "Масштаб", &mut s.zoom, 10.0, 400.0, ACCENT, full);
         ui.add_space(S3);
         ui.label(
-            widgets::muted("Тягніть по доріжці, щоб додати блок; блок — за середину, щоб рухати, за край — щоб змінити тривалість. Стрілки зсувають блок на 10 мс, із Shift — на 100 мс.")
+            widgets::muted("Тягніть по доріжці, щоб додати блок; блок — за середину, щоб рухати, за край — щоб змінити тривалість.")
                 .size(FS_SM),
         );
     }

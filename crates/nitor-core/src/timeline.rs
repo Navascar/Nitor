@@ -55,27 +55,17 @@ impl Default for Timeline {
 pub enum Pattern {
     /// Усі доріжки разом на один удар.
     Hit,
-    /// Доріжки по черзі зверху вниз, по половині удару.
-    ChaseDown,
-    /// Доріжки по черзі знизу вгору.
-    ChaseUp,
     /// Три короткі спалахи всіма доріжками.
     Strobe3,
-    /// Темрява на такт: прибрати блоки.
-    Blackout,
 }
 
 impl Pattern {
-    pub const ALL: [Pattern; 5] =
-        [Pattern::Hit, Pattern::ChaseDown, Pattern::ChaseUp, Pattern::Strobe3, Pattern::Blackout];
+    pub const ALL: [Pattern; 2] = [Pattern::Hit, Pattern::Strobe3];
 
     pub fn label(self) -> &'static str {
         match self {
             Pattern::Hit => "Загальний удар",
-            Pattern::ChaseDown => "Біжучий вогонь вниз",
-            Pattern::ChaseUp => "Біжучий вогонь вгору",
             Pattern::Strobe3 => "Строб ×3",
-            Pattern::Blackout => "Затемнення на такт",
         }
     }
 }
@@ -130,18 +120,14 @@ impl Timeline {
     pub fn pattern(&mut self, p: Pattern, fixtures: &[String], t: f64, level: u8, color: Rgb) {
         let beat = self.beat();
         let block = |start: f64, len: f64| Block { start, len, level, color };
-        let n = fixtures.len();
-        for (i, f) in fixtures.iter().enumerate() {
+        for f in fixtures {
             match p {
                 Pattern::Hit => self.put(f, block(t, beat)),
-                Pattern::ChaseDown => self.put(f, block(t + i as f64 * beat / 2.0, beat / 2.0)),
-                Pattern::ChaseUp => self.put(f, block(t + (n - 1 - i) as f64 * beat / 2.0, beat / 2.0)),
                 Pattern::Strobe3 => {
                     for k in 0..3 {
                         self.put(f, block(t + k as f64 * beat / 2.0, beat / 4.0));
                     }
                 }
-                Pattern::Blackout => self.erase(f, t, t + 4.0 * beat),
             }
         }
     }
@@ -189,14 +175,10 @@ mod tests {
     #[test]
     fn patterns_follow_tempo() {
         let mut t = Timeline { bpm: 120.0, ..Default::default() };
-        let f: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
-        t.pattern(Pattern::ChaseDown, &f, 10.0, 50, RED);
-        assert_eq!(t.lanes["c"][0].start, 10.5);
-        t.pattern(Pattern::ChaseUp, &f, 20.0, 50, RED);
-        assert_eq!(t.lanes["b"][1].start, 20.25);
+        let f: Vec<String> = ["a", "b"].map(String::from).to_vec();
+        t.pattern(Pattern::Hit, &f, 10.0, 50, RED);
+        assert_eq!((t.lanes["b"][0].start, t.lanes["b"][0].len), (10.0, 0.5));
         t.pattern(Pattern::Strobe3, &f, 30.0, 50, RED);
-        assert_eq!(t.lanes["b"].len(), 5);
-        t.pattern(Pattern::Blackout, &f, 9.0, 0, RED);
         assert_eq!(t.lanes["a"].len(), 4);
         assert_eq!(t.end(), 30.625);
     }
