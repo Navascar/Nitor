@@ -179,7 +179,7 @@ const TABS: [(Tab, &str, &str, &str); 13] = [
     (
         Tab::Screen,
         "Колір з екрана",
-        "Прилади світять кольорами картинки на моніторі, як підсвічування телевізора: фільм, гра чи відео продовжуються на стінах кімнати. Кожен прилад бере колір зі свого краю екрана.",
+        "Прилади світять кольорами картинки на моніторі, як підсвічування телевізора. Кожен прилад бере колір зі своєї частини екрана.",
         "монітор телевізор екран підсвічування ambilight фільм гра відео кольори синхронізація",
     ),
     (
@@ -1379,23 +1379,28 @@ impl App {
             ui.label(widgets::muted("Захоплення екрана зупинилося. Вимкніть і ввімкніть режим знову."));
         }
         ui.add_space(S4);
-        if self.monitors.is_empty() {
+        // монітор могли щойно підключити — список перечитується раз на кілька секунд
+        let t = ui.input(|i| i.time);
+        if self.monitors_t.is_none_or(|t0| t - t0 > 3.0) {
             self.monitors = crate::screen::monitors();
+            self.monitors_t = Some(t);
         }
-        if self.monitors.len() > 1 {
-            widgets::field_label(ui, "Монітор");
-            let mut opts = vec![(None, "Основний".to_string())];
-            opts.extend(self.monitors.iter().enumerate().map(|(i, n)| (Some(i + 1), format!("{} — {n}", i + 1))));
-            changed |= widgets::select(ui, "screen-monitor", &mut s.monitor, &opts, 320.0);
-            ui.add_space(S4);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(3));
+        widgets::field_label(ui, "Монітор, з якого береться картинка");
+        let mut opts = vec![(None, "Основний".to_string())];
+        opts.extend(self.monitors.iter().enumerate().map(|(i, n)| (Some(i + 1), format!("{} — {n}", i + 1))));
+        if let Some(m) = s.monitor.filter(|m| *m > self.monitors.len()) {
+            opts.push((Some(m), format!("Монітор {m} — не підключено")));
         }
+        changed |= widgets::select(ui, "screen-monitor", &mut s.monitor, &opts, 320.0);
+        ui.add_space(S4);
         widgets::field_label(ui, "Як швидко світло встигає за картинкою");
-        let pace = [(Pace::Smooth, "Плавно — кіно"), (Pace::Normal, "Звичайно"), (Pace::Fast, "Швидко — ігри")];
+        let pace = [(Pace::Smooth, "Плавно"), (Pace::Normal, "Звичайно"), (Pace::Fast, "Швидко")];
         changed |= widgets::segmented(ui, Id::new("screen-pace"), &mut s.pace, &pace, None);
         ui.add_space(S4);
         widgets::field_label(ui, "Звідки прилад бере колір");
         ui.label(widgets::muted(
-            "Вибирайте той край екрана, біля якого стоїть прилад. Піксельні панелі діляться вздовж краю.",
+            "Вибирайте ту частину екрана, біля якої стоїть прилад. Піксельні панелі діляться вздовж неї.",
         ));
         ui.add_space(S2);
         if self.v.show.fixtures.is_empty() {

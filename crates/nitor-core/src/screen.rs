@@ -26,12 +26,30 @@ pub enum Zone {
     Right,
     Top,
     Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    /// Середина екрана (половина ширини й висоти).
+    Center,
     /// Прилад не підсвічує екран — світить як звичайно.
     Off,
 }
 
 impl Zone {
-    pub const ALL: [Zone; 6] = [Zone::Whole, Zone::Left, Zone::Top, Zone::Right, Zone::Bottom, Zone::Off];
+    pub const ALL: [Zone; 11] = [
+        Zone::Whole,
+        Zone::TopLeft,
+        Zone::Top,
+        Zone::TopRight,
+        Zone::Left,
+        Zone::Center,
+        Zone::Right,
+        Zone::BottomLeft,
+        Zone::Bottom,
+        Zone::BottomRight,
+        Zone::Off,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -40,6 +58,11 @@ impl Zone {
             Zone::Right => "Праворуч",
             Zone::Top => "Згори",
             Zone::Bottom => "Знизу",
+            Zone::TopLeft => "Згори ліворуч",
+            Zone::TopRight => "Згори праворуч",
+            Zone::BottomLeft => "Знизу ліворуч",
+            Zone::BottomRight => "Знизу праворуч",
+            Zone::Center => "Середина",
             Zone::Off => "Не брати",
         }
     }
@@ -49,11 +72,11 @@ impl Zone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Pace {
-    /// Кіно: м'які переходи.
+    /// М'які переходи.
     Smooth,
     #[default]
     Normal,
-    /// Ігри: майже без затримки.
+    /// Майже без затримки.
     Fast,
 }
 
@@ -127,6 +150,11 @@ pub fn sample(f: &Frame, zone: Zone, k: usize, n: usize) -> [f64; 3] {
         Zone::Right => ((x1 - dw, x1), part(y0, y1)),
         Zone::Top => (part(x0, x1), (y0, y0 + dh)),
         Zone::Bottom => (part(x0, x1), (y1 - dh, y1)),
+        Zone::TopLeft => (part(x0, x0 + dw), (y0, y0 + dh)),
+        Zone::TopRight => (part(x1 - dw, x1), (y0, y0 + dh)),
+        Zone::BottomLeft => (part(x0, x0 + dw), (y1 - dh, y1)),
+        Zone::BottomRight => (part(x1 - dw, x1), (y1 - dh, y1)),
+        Zone::Center => (part(x0 + cw / 4, x1 - cw / 4), (y0 + ch / 4, y1 - ch / 4)),
         Zone::Whole | Zone::Off => (part(x0, x1), (y0, y1)),
     };
     let (mut sum, mut wsum) = ([0.0; 3], 0.0);
@@ -201,6 +229,24 @@ mod tests {
         // стрічка з двох сегментів уздовж верхнього краю: зліва червоне, справа синє
         assert!(near(sample(&f, Zone::Top, 0, 2), [255, 0, 0]));
         assert!(near(sample(&f, Zone::Top, 1, 2), [0, 0, 255]));
+    }
+
+    #[test]
+    fn corners_and_center() {
+        // чверті різних кольорів, біла середина
+        let f = frame(16, 16, |x, y| match (x, y) {
+            (4..12, 4..12) => [255, 255, 255],
+            (0..8, 0..8) => [255, 0, 0],
+            (8.., 0..8) => [0, 255, 0],
+            (0..8, _) => [0, 0, 255],
+            _ => [255, 255, 0],
+        });
+        assert!(near(sample(&f, Zone::TopLeft, 0, 1), [255, 0, 0]));
+        assert!(near(sample(&f, Zone::TopRight, 0, 1), [0, 255, 0]));
+        assert!(near(sample(&f, Zone::BottomLeft, 0, 1), [0, 0, 255]));
+        assert!(near(sample(&f, Zone::BottomRight, 0, 1), [255, 255, 0]));
+        assert!(near(sample(&f, Zone::Center, 0, 1), [255, 255, 255]));
+        assert!(Zone::ALL.iter().all(|z| !z.label().is_empty()));
     }
 
     #[test]

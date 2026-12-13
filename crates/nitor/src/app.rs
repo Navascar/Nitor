@@ -330,8 +330,9 @@ pub struct App {
     pub audio: Option<crate::audio::Audio>,
     /// Захоплення екрана для «Кольору з екрана» (поки режим увімкнено).
     pub screen: Option<crate::screen::Capture>,
-    /// Назви моніторів для налаштувань (читаються, коли відкривають розділ).
+    /// Назви моніторів для налаштувань і коли їх прочитали (час egui): список оновлюється, поки розділ відкритий.
     pub monitors: Vec<String>,
+    pub monitors_t: Option<f64>,
     pub midi: Option<crate::midi::Midi>,
     pub midi_error: String,
     /// Дія, якій чекаємо повідомлення MIDI (режим «Навчити»).
@@ -423,6 +424,7 @@ impl App {
             audio: None,
             screen: None,
             monitors: vec![],
+            monitors_t: None,
             midi: None,
             midi_error: String::new(),
             midi_learn: None,
