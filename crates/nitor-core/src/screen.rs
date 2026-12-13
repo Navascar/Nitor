@@ -1,5 +1,6 @@
 //! «Колір з екрана»: прилади світять кольорами країв картинки на моніторі, як фонове підсвічування телевізора.
-//! Кадр приходить зменшеним (`Frame`, кілька десятків пікселів у ширину) — тут лише рахуємо кольори зон.
+//! Екран стоїть посередині, прилади — навколо: кожен бере колір з того краю, що в його напрямку від центру екрана.
+//! Кадр приходить зменшеним (`Frame`, кілька десятків пікселів у ширину).
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -7,6 +8,19 @@ use serde::{Deserialize, Serialize};
 /// Розмір зменшеного кадру, який готує захоплення екрана.
 pub const FRAME_W: usize = 48;
 pub const FRAME_H: usize = 27;
+/// Розмір екрана, який додають на План, у клітинках плану (16:9).
+pub const RECT_SIZE: [i16; 2] = [32, 18];
+/// Приблизний розмір плитки приладу на плані в клітинках (плитка ~116 px з проміжком, клітинка 12 px).
+// shortcut: справжня ширина плитки залежить від ширини вікна; для напрямку від екрана цього досить —
+// якщо прилади біля самого екрана беруть «не той» край, передавати рушію справжні розміри плиток
+pub const TILE: [f64; 2] = [9.7, 10.2];
+
+/// Ширина плитки приладу з `n` сегментами в клітинках плану: панель — щонайменше на дві плитки.
+pub fn tile_w(n: usize) -> f64 {
+    if n <= 1 { TILE[0] } else { TILE[0] * (((24 * n + 27) as f64 / 116.0).ceil()).max(2.0) }
+}
+/// Стала часу згладжування кольору, секунди.
+const TAU: f64 = 0.15;
 
 /// Зменшений кадр екрана: пікселі sRGB рядок за рядком.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,102 +30,22 @@ pub struct Frame {
     pub px: Vec<[u8; 3]>,
 }
 
-/// Звідки прилад бере колір: смуга вздовж краю екрана чи вся картинка.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Zone {
-    #[default]
-    Whole,
-    Left,
-    Right,
-    Top,
-    Bottom,
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-    /// Середина екрана (половина ширини й висоти).
-    Center,
-    /// Прилад не підсвічує екран — світить як звичайно.
-    Off,
-}
-
-impl Zone {
-    pub const ALL: [Zone; 11] = [
-        Zone::Whole,
-        Zone::TopLeft,
-        Zone::Top,
-        Zone::TopRight,
-        Zone::Left,
-        Zone::Center,
-        Zone::Right,
-        Zone::BottomLeft,
-        Zone::Bottom,
-        Zone::BottomRight,
-        Zone::Off,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Zone::Whole => "Увесь екран",
-            Zone::Left => "Ліворуч",
-            Zone::Right => "Праворуч",
-            Zone::Top => "Згори",
-            Zone::Bottom => "Знизу",
-            Zone::TopLeft => "Згори ліворуч",
-            Zone::TopRight => "Згори праворуч",
-            Zone::BottomLeft => "Знизу ліворуч",
-            Zone::BottomRight => "Знизу праворуч",
-            Zone::Center => "Середина",
-            Zone::Off => "Не брати",
-        }
-    }
-}
-
-/// Як швидко світло встигає за картинкою.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Pace {
-    /// М'які переходи.
-    Smooth,
-    #[default]
-    Normal,
-    /// Майже без затримки.
-    Fast,
-}
-
-impl Pace {
-    /// Стала часу згладжування, секунди.
-    pub fn tau(self) -> f64 {
-        match self {
-            Pace::Smooth => 0.6,
-            Pace::Normal => 0.25,
-            Pace::Fast => 0.06,
-        }
-    }
-}
-
 /// Налаштування «Кольору з екрана».
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScreenSync {
     pub on: bool,
-    /// Номер монітора в списку Windows; `None` — основний.
+    /// Номер монітора в списку Windows (з 1); `None` — основний.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub monitor: Option<usize>,
-    pub pace: Pace,
-    /// Зона приладу за id; прилад без запису — «Увесь екран».
-    #[serde(skip_serializing_if = "IndexMap::is_empty")]
-    pub zones: IndexMap<String, Zone>,
+    /// Екран на Плані: x, y, ширина, висота в клітинках; `None` — не додано (тоді екран — посередині приладів).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[i16; 4]>,
 }
 
 impl ScreenSync {
     pub fn is_default(&self) -> bool {
         *self == ScreenSync::default()
-    }
-
-    pub fn zone(&self, id: &str) -> Zone {
-        self.zones.get(id).copied().unwrap_or_default()
     }
 }
 
@@ -133,33 +67,24 @@ fn content(f: &Frame) -> Option<(usize, usize, usize, usize)> {
     Some((*cols.first()?, cols.last()? + 1, *rows.first()?, rows.last()? + 1))
 }
 
-/// Колір сегмента `k` з `n` у зоні: смуга завглибшки чверть картинки, поділена вздовж краю
-/// (ліворуч і праворуч — згори вниз, згори, знизу й увесь екран — зліва направо).
+/// Колір біля точки краю екрана `uv` (0..1 по ширині й висоті): квадрат на чверть картинки навколо точки.
 /// Усереднення в лінійному світлі; насичені яскраві пікселі важать більше, щоб сіре тло не «сірило» колір.
-pub fn sample(f: &Frame, zone: Zone, k: usize, n: usize) -> [f64; 3] {
+pub fn sample_at(f: &Frame, uv: [f64; 2]) -> [f64; 3] {
     if f.w * f.h != f.px.len() {
         return [0.0; 3];
     }
     let Some((x0, x1, y0, y1)) = content(f) else { return [0.0; 3] };
-    let (cw, ch) = (x1 - x0, y1 - y0);
-    let (dw, dh) = (cw.div_ceil(4), ch.div_ceil(4));
-    let (n, k) = (n.max(1), k.min(n.max(1) - 1));
-    let part = |a: usize, b: usize| (a + (b - a) * k / n, (a + (b - a) * (k + 1) / n).max(a + (b - a) * k / n + 1));
-    let (xs, ys) = match zone {
-        Zone::Left => ((x0, x0 + dw), part(y0, y1)),
-        Zone::Right => ((x1 - dw, x1), part(y0, y1)),
-        Zone::Top => (part(x0, x1), (y0, y0 + dh)),
-        Zone::Bottom => (part(x0, x1), (y1 - dh, y1)),
-        Zone::TopLeft => (part(x0, x0 + dw), (y0, y0 + dh)),
-        Zone::TopRight => (part(x1 - dw, x1), (y0, y0 + dh)),
-        Zone::BottomLeft => (part(x0, x0 + dw), (y1 - dh, y1)),
-        Zone::BottomRight => (part(x1 - dw, x1), (y1 - dh, y1)),
-        Zone::Center => (part(x0 + cw / 4, x1 - cw / 4), (y0 + ch / 4, y1 - ch / 4)),
-        Zone::Whole | Zone::Off => (part(x0, x1), (y0, y1)),
+    let span = |a: usize, b: usize, t: f64| {
+        let len = (b - a) as f64;
+        let c = a as f64 + t.clamp(0.0, 1.0) * len;
+        let lo = (c - len / 8.0).floor().max(a as f64) as usize;
+        let hi = ((c + len / 8.0).ceil() as usize).min(b);
+        (lo.min(b - 1), hi.max(lo.min(b - 1) + 1))
     };
+    let (xs, ys) = (span(x0, x1, uv[0]), span(y0, y1, uv[1]));
     let (mut sum, mut wsum) = ([0.0; 3], 0.0);
-    for y in ys.0..ys.1.min(f.h) {
-        for x in xs.0..xs.1.min(f.w) {
+    for y in ys.0..ys.1 {
+        for x in xs.0..xs.1 {
             let p = f.px[y * f.w + x];
             let (hi, lo) = (*p.iter().max().unwrap() as f64, *p.iter().min().unwrap() as f64);
             let sat = if hi > 0.0 { (hi - lo) / hi } else { 0.0 };
@@ -170,10 +95,68 @@ pub fn sample(f: &Frame, zone: Zone, k: usize, n: usize) -> [f64; 3] {
             wsum += wt;
         }
     }
-    if wsum == 0.0 {
-        return [0.0; 3];
-    }
     sum.map(|s| to_srgb(s / wsum))
+}
+
+/// Точка на краю екрана за часткою периметра `t` (0..1) за годинниковою стрілкою від лівого верхнього кута.
+pub fn perimeter(t: f64) -> [f64; 2] {
+    let t = t.rem_euclid(1.0) * 4.0;
+    match t as u8 {
+        0 => [t, 0.0],
+        1 => [1.0, t - 1.0],
+        2 => [3.0 - t, 1.0],
+        _ => [0.0, 4.0 - t],
+    }
+}
+
+/// Точка на краю екрана в напрямку `d` від його центру (екран півшириною `hw` і піввисотою `hh`).
+fn toward(d: [f64; 2], hw: f64, hh: f64) -> [f64; 2] {
+    let s = (d[0].abs() / hw).max(d[1].abs() / hh);
+    if s < 1e-9 {
+        return [0.5, 0.5];
+    }
+    [0.5 + d[0] / (2.0 * hw * s), 0.5 + d[1] / (2.0 * hh * s)]
+}
+
+/// Прилад для розкладу кольорів: id, місце на плані (лівий верхній кут, клітинки), кількість сегментів.
+pub type Spot<'a> = (&'a str, Option<[i16; 2]>, usize);
+
+/// Звідки кожен сегмент кожного приладу бере колір: точка краю екрана (0..1).
+/// Розставлені на плані прилади — у своєму напрямку від центру екрана (доданого на План, інакше — середини приладів);
+/// нерозставлені — рівномірно по периметру за годинниковою стрілкою, у порядку списку.
+pub fn layout(fx: &[Spot], rect: Option<[i16; 4]>) -> IndexMap<String, Vec<[f64; 2]>> {
+    let centre = |p: [i16; 2], k: usize, n: usize| {
+        // сегменти панелі — уздовж плитки
+        let w = tile_w(n);
+        [p[0] as f64 + w * (k as f64 + 0.5) / n as f64, p[1] as f64 + TILE[1] / 2.0]
+    };
+    let placed: Vec<[f64; 2]> = fx.iter().filter_map(|f| f.1).map(|p| centre(p, 0, 1)).collect();
+    let (c, hw, hh) = match rect {
+        Some([x, y, w, h]) => {
+            ([x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0], (w.max(1) as f64) / 2.0, (h.max(1) as f64) / 2.0)
+        }
+        None => {
+            let (lo, hi) = placed.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+                ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+            });
+            ([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0], 16.0, 9.0)
+        }
+    };
+    let free = fx.iter().filter(|f| f.1.is_none()).count();
+    let mut j = 0;
+    let mut out = IndexMap::new();
+    for &(id, pos, n) in fx {
+        let n = n.max(1);
+        let pts = match pos {
+            Some(p) => (0..n).map(|k| centre(p, k, n)).map(|q| toward([q[0] - c[0], q[1] - c[1]], hw, hh)).collect(),
+            None => {
+                j += 1;
+                (0..n).map(|k| perimeter((j as f64 - 1.0 + (k as f64 + 0.5) / n as f64) / free as f64)).collect()
+            }
+        };
+        out.insert(id.to_string(), pts);
+    }
+    out
 }
 
 /// Зменшує кадр RGBA (рядки по `pitch` байтів) до `FRAME_W`×`FRAME_H`: у клітинці — середнє 4×4 точок.
@@ -204,8 +187,8 @@ pub fn shrink(raw: &[u8], w: usize, h: usize, pitch: usize) -> Option<Frame> {
 }
 
 /// Крок згладжування: наскільки наблизитися до нового кольору за `dt` секунд.
-pub fn ease(pace: Pace, dt: f64) -> f64 {
-    1.0 - (-dt.max(0.0) / pace.tau()).exp()
+pub fn ease(dt: f64) -> f64 {
+    1.0 - (-dt.max(0.0) / TAU).exp()
 }
 
 #[cfg(test)]
@@ -220,50 +203,58 @@ mod tests {
         a.iter().zip(b).all(|(x, y)| (x - y as f64).abs() < 1.5)
     }
 
-    #[test]
-    fn zones_take_their_edge() {
-        // ліва половина червона, права синя
-        let f = frame(16, 9, |x, _| if x < 8 { [255, 0, 0] } else { [0, 0, 255] });
-        assert!(near(sample(&f, Zone::Left, 0, 1), [255, 0, 0]));
-        assert!(near(sample(&f, Zone::Right, 0, 1), [0, 0, 255]));
-        // стрічка з двох сегментів уздовж верхнього краю: зліва червоне, справа синє
-        assert!(near(sample(&f, Zone::Top, 0, 2), [255, 0, 0]));
-        assert!(near(sample(&f, Zone::Top, 1, 2), [0, 0, 255]));
+    fn close(a: [f64; 2], b: [f64; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6
     }
 
     #[test]
-    fn corners_and_center() {
-        // чверті різних кольорів, біла середина
-        let f = frame(16, 16, |x, y| match (x, y) {
-            (4..12, 4..12) => [255, 255, 255],
-            (0..8, 0..8) => [255, 0, 0],
-            (8.., 0..8) => [0, 255, 0],
-            (0..8, _) => [0, 0, 255],
-            _ => [255, 255, 0],
+    fn samples_edges_corners_and_letterbox() {
+        // ліва половина червона, права синя; згори й знизу чорні смуги кіно
+        let f = frame(16, 13, |x, y| match (x, y) {
+            (_, 0..2) | (_, 11..) => [0, 0, 0],
+            (0..8, _) => [255, 0, 0],
+            _ => [0, 0, 255],
         });
-        assert!(near(sample(&f, Zone::TopLeft, 0, 1), [255, 0, 0]));
-        assert!(near(sample(&f, Zone::TopRight, 0, 1), [0, 255, 0]));
-        assert!(near(sample(&f, Zone::BottomLeft, 0, 1), [0, 0, 255]));
-        assert!(near(sample(&f, Zone::BottomRight, 0, 1), [255, 255, 0]));
-        assert!(near(sample(&f, Zone::Center, 0, 1), [255, 255, 255]));
-        assert!(Zone::ALL.iter().all(|z| !z.label().is_empty()));
-    }
-
-    #[test]
-    fn letterbox_and_black() {
-        // чорні смуги згори й знизу не роблять верхню зону чорною
-        let f = frame(16, 9, |_, y| if (2..7).contains(&y) { [0, 200, 0] } else { [0, 0, 0] });
-        assert!(near(sample(&f, Zone::Top, 0, 1), [0, 200, 0]));
-        assert_eq!(sample(&frame(4, 4, |_, _| [0, 0, 0]), Zone::Whole, 0, 1), [0.0; 3], "чорний екран — темно");
-        assert_eq!(sample(&Frame { w: 4, h: 4, px: vec![] }, Zone::Whole, 0, 1), [0.0; 3], "зіпсований кадр");
-    }
-
-    #[test]
-    fn color_beats_grey_background() {
+        assert!(near(sample_at(&f, [0.0, 0.5]), [255, 0, 0]));
+        assert!(near(sample_at(&f, [1.0, 0.0]), [0, 0, 255]), "кут праворуч згори — без чорної смуги");
+        assert!(near(sample_at(&f, [0.0, 1.0]), [255, 0, 0]));
+        assert_eq!(sample_at(&frame(4, 4, |_, _| [0, 0, 0]), [0.5, 0.0]), [0.0; 3], "чорний екран — темно");
+        assert_eq!(sample_at(&Frame { w: 4, h: 4, px: vec![] }, [0.5, 0.5]), [0.0; 3], "зіпсований кадр");
         // невелика червона пляма на сірому: колір помітно червоніший за сірий
-        let f = frame(10, 10, |x, y| if x < 3 && y < 3 { [255, 0, 0] } else { [128, 128, 128] });
-        let c = sample(&f, Zone::Whole, 0, 1);
+        let g = frame(10, 10, |x, y| if x < 3 && y < 3 { [255, 0, 0] } else { [128, 128, 128] });
+        let c = sample_at(&g, [0.0, 0.0]);
         assert!(c[0] > c[1] + 40.0, "{c:?}");
+    }
+
+    #[test]
+    fn fixtures_take_the_nearest_edge() {
+        // екран 32×18 у клітинках 20..52 × 10..28; прилади ліворуч, праворуч, над ним і в кутку
+        let rect = Some([20, 10, 32, 18]);
+        let fx = [("l", Some([0, 15]), 1), ("r", Some([60, 15]), 1), ("t", Some([30, 0]), 1), ("c", Some([0, 0]), 1)];
+        let m = layout(&fx, rect);
+        assert!(m["l"][0][0] == 0.0 && (m["l"][0][1] - 0.5).abs() < 0.2, "{:?}", m["l"]);
+        assert!(m["r"][0][0] == 1.0, "{:?}", m["r"]);
+        assert!(m["t"][0][1] == 0.0, "{:?}", m["t"]);
+        assert!(m["c"][0][0] < 0.2 && m["c"][0][1] < 0.2, "кут — біля кута: {:?}", m["c"]);
+        // панель з трьох сегментів над екраном: зліва направо
+        let bar = layout(&[("b", Some([24, 0]), 3)], rect);
+        assert!(bar["b"][0][0] < bar["b"][1][0] && bar["b"][1][0] < bar["b"][2][0]);
+    }
+
+    #[test]
+    fn unplaced_go_around_and_centre_is_middle() {
+        // нерозставлені — за годинниковою стрілкою: згори, праворуч, знизу, ліворуч
+        let fx = [("a", None, 1), ("b", None, 1), ("c", None, 1), ("d", None, 1)];
+        let m = layout(&fx, None);
+        assert!(close(m["a"][0], [0.5, 0.0]) && close(m["b"][0], [1.0, 0.5]));
+        assert!(close(m["c"][0], [0.5, 1.0]) && close(m["d"][0], [0.0, 0.5]));
+        // без доданого екрана центр — посередині розставлених приладів
+        let m = layout(&[("l", Some([0, 0]), 1), ("r", Some([40, 0]), 1)], None);
+        assert_eq!((m["l"][0][0], m["r"][0][0]), (0.0, 1.0));
+        assert!(close(perimeter(0.0), [0.0, 0.0]) && close(perimeter(0.875), [0.0, 0.5]));
+        assert_eq!(ease(0.0), 0.0);
+        let s: ScreenSync = serde_json::from_str(r#"{"on":true,"zones":{"a":"left"},"pace":"fast"}"#).unwrap();
+        assert!(s.on && s.rect.is_none(), "старі поля не заважають");
     }
 
     #[test]
@@ -284,13 +275,5 @@ mod tests {
         assert!(shrink(&raw, w, h, 10).is_none(), "рядок коротший за ширину");
         // крихітний екран: точки не виходять за межі
         assert!(shrink(&[1, 2, 3, 4], 1, 1, 4).is_some());
-    }
-
-    #[test]
-    fn easing_and_config() {
-        assert!(ease(Pace::Fast, 0.025) > ease(Pace::Smooth, 0.025));
-        assert_eq!(ease(Pace::Normal, 0.0), 0.0);
-        let s: ScreenSync = serde_json::from_str(r#"{"on":true,"zones":{"a":"left"}}"#).unwrap();
-        assert_eq!((s.zone("a"), s.zone("b"), s.pace), (Zone::Left, Zone::Whole, Pace::Normal));
     }
 }

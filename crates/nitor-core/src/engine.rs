@@ -1679,10 +1679,14 @@ impl Engine {
         self.fade.as_ref().map(|f| (f.start, f.dur))
     }
 
-    /// Рендер кадру в момент `now`: кросфейд, ефекти, строб, блекаут, ручні канали.
+    /// Останній кадр «Кольору з екрана» (для показу в інтерфейсі); `None` — вимкнено чи кадрів ще немає.
+    pub fn screen_frame(&self) -> Option<std::sync::Arc<crate::screen::Frame>> {
+        self.screen_frame.clone().filter(|_| self.screen.on)
+    }
+
     /// «Колір з екрана»: згладжені кольори сегментів кожного приладу зі свіжого кадру; порожньо — вимкнено чи кадрів немає.
     fn screen_colors(&mut self, now: f64) -> IndexMap<String, Vec<Color>> {
-        use crate::screen::{Zone, ease, sample};
+        use crate::screen::{ease, layout, sample_at};
         let dt = now - self.screen_t;
         self.screen_t = now;
         let frame = match &self.screen_frame {
@@ -1693,17 +1697,18 @@ impl Engine {
                 return IndexMap::new();
             }
         };
-        let k = ease(self.screen.pace, dt);
+        let k = ease(dt);
+        let spots: Vec<_> = (self.show.fixtures.iter())
+            .filter_map(|fx| {
+                let ch = self.show.profiles.get(&fx.profile).filter(|c| !c.is_empty())?;
+                Some((fx.id.as_str(), fx.pos, segment_count(ch)))
+            })
+            .collect();
         let mut out = IndexMap::new();
-        for fx in &self.show.fixtures {
-            let zone = self.screen.zone(&fx.id);
-            let Some(ch) = self.show.profiles.get(&fx.profile).filter(|c| !c.is_empty() && zone != Zone::Off) else {
-                continue;
-            };
-            let n = segment_count(ch);
-            let target: Vec<[f64; 3]> = (0..n).map(|i| sample(&frame, zone, i, n)).collect();
-            let cur = self.screen_cur.entry(fx.id.clone()).or_default();
-            if cur.len() != n {
+        for (id, pts) in layout(&spots, self.screen.rect) {
+            let target: Vec<[f64; 3]> = pts.iter().map(|&uv| sample_at(&frame, uv)).collect();
+            let cur = self.screen_cur.entry(id.clone()).or_default();
+            if cur.len() != target.len() {
                 // щойно увімкнули чи змінили прилад — одразу потрібний колір, без наростання з темряви
                 *cur = target.clone();
             }
@@ -1712,11 +1717,12 @@ impl Engine {
                     c[j] += (t[j] - c[j]) * k;
                 }
             }
-            out.insert(fx.id.clone(), cur.iter().map(|c| Color::rgb(c[0], c[1], c[2])).collect());
+            out.insert(id, cur.iter().map(|c| Color::rgb(c[0], c[1], c[2])).collect());
         }
         out
     }
 
+    /// Рендер кадру в момент `now`: кросфейд, ефекти, строб, блекаут, ручні канали.
     pub fn render(&mut self, now: f64) -> [u8; DMX_CHANNELS] {
         if let Some(fade) = self.fade.take() {
             let k = ((now - fade.start) / fade.dur).min(1.0);

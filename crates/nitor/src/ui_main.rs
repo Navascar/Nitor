@@ -7,6 +7,7 @@ use egui::{
 use nitor_core::color::{hsv_to_rgb, rgb_to_hsv};
 use nitor_core::engine::{ColorValues, EffectPatch};
 use nitor_core::fixtures::programs;
+use nitor_core::screen::{RECT_SIZE, ScreenSync};
 use nitor_core::{Command, EffectKind, Rgb};
 
 use crate::app::{Act, App, FLASH_WHITE, FlashHold, c32, cap, readable_text, speed_from_slider};
@@ -1071,11 +1072,14 @@ impl App {
                 vec2(tw * span + S2 * (span - 1.0), th)
             })
             .collect();
+        // екран «Кольору з екрана» — на плані, лише поки режим увімкнено
+        let scr = self.v.screen.rect.filter(|_| self.v.screen.on);
         // ще не розставлені прилади стоять рядами під розставленими
         let mut y0 = fixtures
             .iter()
             .flat_map(|f| f.pos.into_iter().chain(f.copies.iter().copied()))
             .map(|p| p[1] as f32 * PLAN_CELL + th + S2)
+            .chain(scr.map(|r| (r[1] + r[3]) as f32 * PLAN_CELL + S2))
             .fold(0.0, f32::max);
         let mut x0 = 0.0;
         let mut auto = vec![[0i16; 2]; fixtures.len()];
@@ -1090,6 +1094,8 @@ impl App {
         // кнопки зсуву вибраних приладів: план без перетягування (WCAG 2.5.7)
         let sel = self.sel_fixtures();
         let mut moved: Option<[i16; 2]> = None;
+        // Some(true) — додати екран, Some(false) — розставити прилади навколо нього
+        let mut screen_act: Option<bool> = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
             ui.label(widgets::muted("Зсунути вибрані"));
@@ -1104,7 +1110,58 @@ impl App {
                 }
             }
         });
+        if self.v.screen.on {
+            ui.add_space(S1);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = S1;
+                if scr.is_none() {
+                    if btn("Додати екран").icon("monitor").small().show(ui).clicked() {
+                        screen_act = Some(true);
+                    }
+                } else {
+                    let tip = "Прилади стануть по колу навколо екрана в порядку списку";
+                    if btn("Розставити навколо").small().tip(tip).show(ui).clicked() {
+                        screen_act = Some(false);
+                    }
+                    if btn("Прибрати екран").small().show(ui).clicked() {
+                        self.send(Command::SetScreen(ScreenSync { rect: None, ..self.v.screen.clone() }));
+                    }
+                }
+            });
+        }
         ui.add_space(S2);
+        if let Some(add) = screen_act {
+            let cells = |px: f32| (px / PLAN_CELL).ceil() as i16;
+            let (tile_w, tile_h) = (cells(tw), cells(th));
+            let rect = match scr.filter(|_| !add) {
+                Some(r) => r,
+                None => {
+                    // екран 16:9 з місцем для плиток згори й, якщо панель широка, з боків
+                    let all = (w / PLAN_CELL).floor() as i16;
+                    let room = all - 2 * (tile_w + 3);
+                    let r = if room >= 14 {
+                        let rw = RECT_SIZE[0].min(room);
+                        [tile_w + 3, tile_h + 3, rw, rw * 9 / 16]
+                    } else {
+                        let rw = RECT_SIZE[0].min(all - 2).max(8);
+                        [((all - rw) / 2).max(0), tile_h + 3, rw, rw * 9 / 16]
+                    };
+                    self.send(Command::SetScreen(ScreenSync { rect: Some(r), ..self.v.screen.clone() }));
+                    r
+                }
+            };
+            // «Додати» розставляє лише ще не розставлені прилади, «Розставити» — усі
+            let todo: Vec<usize> = (0..fixtures.len()).filter(|&i| !add || fixtures[i].pos.is_none()).collect();
+            let max_x = (w / PLAN_CELL).floor() as i16;
+            // вузька панель: плитки з боків не влазять — лише над і під екраном
+            let sides = rect[0] >= tile_w + 2 && rect[0] + rect[2] + tile_w + 2 <= max_x;
+            for (k, &i) in todo.iter().enumerate() {
+                let sz = [cells(sizes[i].x), cells(sizes[i].y)];
+                let [cx, cy] = around(rect, [tile_w, tile_h], k, todo.len(), sides);
+                let to = [(cx - sz[0] / 2).clamp(0, (max_x - sz[0]).max(0)), (cy - sz[1] / 2).max(0)];
+                self.send(Command::PlaceFixture { id: fixtures[i].id.clone(), pos: Some(to) });
+            }
+        }
         if let Some([dx, dy]) = moved {
             for (i, f) in fixtures.iter().enumerate().filter(|(_, f)| sel.contains(&f.id)) {
                 let [x, y] = pos(f, i);
@@ -1118,6 +1175,7 @@ impl App {
             .enumerate()
             .flat_map(|(i, f)| std::iter::once(pos(f, i)).chain(f.copies.iter().copied()))
             .map(|p| p[1] as f32 * PLAN_CELL + th)
+            .chain(scr.map(|r| (r[1] + r[3]) as f32 * PLAN_CELL))
             .fold(0.0, f32::max);
         let (area, _) = ui.allocate_exact_size(vec2(w, (bottom + th).max(320.0)), Sense::hover());
         // точки сітки — щоб було видно, куди прилипне плитка
@@ -1131,6 +1189,9 @@ impl App {
                 x += step;
             }
             y += step;
+        }
+        if let Some(r) = scr {
+            self.plan_screen(ui, area, r);
         }
         // плитки: сам прилад і його копії (кілька однакових приладів на одній адресі)
         let tiles: Vec<(usize, Option<usize>, [i16; 2])> = fixtures
@@ -1215,6 +1276,88 @@ impl App {
             }
         }
         area
+    }
+
+    /// Екран на плані: рамка з кольорами країв картинки; перетягується мишею чи стрілками.
+    fn plan_screen(&mut self, ui: &mut Ui, area: Rect, [x, y, sw, sh]: [i16; 4]) {
+        const KEY: &str = "#screen";
+        let max_x = ((area.width() / PLAN_CELL).floor() as i16 - sw).max(0);
+        let mut min = pos2(area.left() + x as f32 * PLAN_CELL, area.top() + y as f32 * PLAN_CELL);
+        if let Some((id, off)) = &self.plan_drag {
+            if id == KEY {
+                min += *off;
+            }
+        }
+        let rect = Rect::from_min_size(min, vec2(sw as f32, sh as f32) * PLAN_CELL);
+        let resp = ui
+            .interact(rect, Id::new("plan-screen"), Sense::click_and_drag())
+            .on_hover_text("Екран. Прилади світять кольором найближчого до них краю картинки");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Екран на плані"));
+        paint_screen(ui.painter(), rect, self.v.screen_frame.as_deref(), &self.monitor_name());
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect.expand(6.0), radius(R_MD), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
+            let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+            let step = if ui.input(|i| i.modifiers.shift) { 4 } else { 1 };
+            let key = |k: egui::Key| {
+                ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k) | i.consume_key(egui::Modifiers::SHIFT, k))
+            };
+            let d = [
+                (egui::Key::ArrowLeft, [-step, 0]),
+                (egui::Key::ArrowRight, [step, 0]),
+                (egui::Key::ArrowUp, [0, -step]),
+                (egui::Key::ArrowDown, [0, step]),
+            ]
+            .into_iter()
+            .find(|(k, _)| key(*k));
+            if let Some((_, [dx, dy])) = d {
+                self.move_screen([(x + dx).clamp(0, max_x), (y + dy).max(0)]);
+            }
+        }
+        if resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if resp.drag_started() {
+            self.plan_drag = Some((KEY.into(), egui::Vec2::ZERO));
+        }
+        if resp.dragged() {
+            if let Some((_, off)) = self.plan_drag.as_mut() {
+                let base = pos2(area.left() + x as f32 * PLAN_CELL, area.top() + y as f32 * PLAN_CELL);
+                let room = area.with_max_y(area.bottom().max(ui.clip_rect().bottom())).intersect(ui.clip_rect());
+                let lo = room.min - base;
+                let hi = (room.max - rect.size() - base).max(lo);
+                let d = ui.input(|i| Some(i.pointer.interact_pos()? - i.pointer.press_origin()?));
+                *off = d.unwrap_or(*off + resp.drag_delta()).clamp(lo, hi);
+            }
+        }
+        if resp.drag_stopped() {
+            if let Some((_, off)) = self.plan_drag.take() {
+                let nx = ((x as f32 * PLAN_CELL + off.x) / PLAN_CELL).round().clamp(0.0, max_x as f32);
+                let ny = ((y as f32 * PLAN_CELL + off.y) / PLAN_CELL).round().max(0.0);
+                self.move_screen([nx as i16, ny as i16]);
+            }
+        }
+        // кольори країв живі — оновлюємо разом із кадрами захоплення
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
+    }
+
+    fn move_screen(&mut self, [x, y]: [i16; 2]) {
+        let mut s = self.v.screen.clone();
+        if let Some(r) = s.rect.as_mut() {
+            (r[0], r[1]) = (x, y);
+            self.send(Command::SetScreen(s));
+        }
+    }
+
+    /// Назва монітора, з якого береться картинка, для підпису на зображенні екрана.
+    pub fn monitor_name(&self) -> String {
+        match self.v.screen.monitor {
+            None => "Основний монітор".into(),
+            Some(m) => match self.monitors.get(m - 1) {
+                Some(n) => format!("{m} — {n}"),
+                None => format!("Монітор {m}"),
+            },
+        }
     }
 
     /// Плитка приладу; `drag` — на плані плитку можна перетягувати.
@@ -2742,6 +2885,65 @@ const SEG_MIN_W: f32 = 21.0;
 /// На скільки стовпців сітки (ширина `cw`, проміжок `S2`) стає плитка приладу з `n` клітинками смуги
 /// (`bar_cells`; 0 — не бар, один стовпець): LED-бар — щонайменше на два, навіть з однією клітинкою, а ширше, поки клітинки не стануть `SEG_MIN_W`. Висота плиток однакова.
 /// Не більше `cols`: у вужчому стовпці клітинки тонші.
+/// Центр `k`-ї з `n` плиток навколо екрана `r` (клітинки плану), за годинниковою стрілкою від лівого верхнього кута;
+/// плитки відступають від екрана на дві клітинки (одна — під смугу кольорів). Без `sides` (вузька панель) — лише ряд над екраном і ряд під ним.
+// shortcut: відстань між плитками — за звичайною плиткою `tile`, LED-панелі ширші й можуть налазити на сусідів
+fn around(r: [i16; 4], tile: [i16; 2], k: usize, n: usize, sides: bool) -> [i16; 2] {
+    let (cx, top, bottom) = (r[0] + r[2] / 2, r[1] - tile[1] / 2 - 2, r[1] + r[3] + tile[1] / 2 + 2);
+    if !sides {
+        let up = n.div_ceil(2);
+        // нижній ряд іде справа наліво — далі за годинниковою стрілкою
+        let (i, cnt, y) = if k < up { (k, up, top) } else { (n - 1 - k, n - up, bottom) };
+        let step = tile[0] + 1;
+        return [cx - (cnt as i16 * step - 1) / 2 + i as i16 * step + tile[0] / 2, y];
+    }
+    let (x0, y0) = (r[0] as f32 - tile[0] as f32 / 2.0 - 2.0, top as f32);
+    let (w, h) = (r[2] as f32 + tile[0] as f32 + 4.0, (bottom - top) as f32);
+    // за довжиною, щоб на довгих сторонах стояло більше приладів, ніж на коротких
+    let mut s = (k as f32 + 0.5) / n as f32 * 2.0 * (w + h);
+    let p = if s < w {
+        [x0 + s, y0]
+    } else if (s -= w, s < h).1 {
+        [x0 + w, y0 + s]
+    } else if (s -= h, s < w).1 {
+        [x0 + w - s, y0 + h]
+    } else {
+        [x0, y0 + h - (s - w)]
+    };
+    [p[0].round() as i16, p[1].round() as i16]
+}
+
+/// Символічний екран: темна рамка, по краях — кольори картинки (`frame`), посередині — назва монітора.
+pub fn paint_screen(p: &egui::Painter, rect: Rect, frame: Option<&nitor_core::screen::Frame>, name: &str) {
+    use nitor_core::screen::sample_at;
+    // смуга кольорів навколо рамки: по 16 шматків по ширині й 9 по висоті, як 16:9
+    let band = S2;
+    let edge = |a: Pos2, b: Pos2, n: usize, uv: &dyn Fn(f32) -> [f64; 2], out: egui::Vec2| {
+        for k in 0..n {
+            let t0 = k as f32 / n as f32;
+            let t1 = (k + 1) as f32 / n as f32;
+            let col = match frame {
+                Some(f) => {
+                    let c = sample_at(f, uv((t0 + t1) / 2.0));
+                    Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8)
+                }
+                None => LINE,
+            };
+            let (q0, q1) = (a + (b - a) * t0, a + (b - a) * t1);
+            p.rect_filled(Rect::from_two_pos(q0 + out * S1, q1 + out * (S1 + band)), 0.0, col);
+        }
+    };
+    let r = rect;
+    edge(r.left_top(), r.right_top(), 16, &|t| [t as f64, 0.0], vec2(0.0, -1.0));
+    edge(r.left_bottom(), r.right_bottom(), 16, &|t| [t as f64, 1.0], vec2(0.0, 1.0));
+    edge(r.left_top(), r.left_bottom(), 9, &|t| [0.0, t as f64], vec2(-1.0, 0.0));
+    edge(r.right_top(), r.right_bottom(), 9, &|t| [1.0, t as f64], vec2(1.0, 0.0));
+    p.rect(r, radius(R_SM), INK, Stroke::new(2.0_f32, LINE_STRONG), StrokeKind::Inside);
+    if !name.is_empty() {
+        p.text(r.center(), Align2::CENTER_CENTER, name, font(FS_SM), MUTED);
+    }
+}
+
 fn seg_span(n: usize, cw: f32, cols: usize) -> usize {
     if n == 0 {
         return 1;
@@ -2918,6 +3120,18 @@ fn col_widths(order: &[&str; 3], saved: &std::collections::BTreeMap<String, f32>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiles_go_around_the_screen() {
+        let r = [12, 12, 32, 18];
+        // широка панель: верх, правий бік, низ, лівий бік — і жодна плитка не на екрані
+        let p: Vec<_> = (0..4).map(|k| around(r, [10, 10], k, 4, true)).collect();
+        assert!(p[0][1] < 12 && p[1][0] > 44 && p[2][1] > 30 && p[3][0] < 12, "{p:?}");
+        // вузька: два ряди, плитки в ряду не налазять одна на одну, нижній — справа наліво
+        let q: Vec<_> = (0..4).map(|k| around(r, [10, 10], k, 4, false)).collect();
+        assert!(q[0][1] == q[1][1] && q[1][0] - q[0][0] >= 10 && q[0][1] < 12, "{q:?}");
+        assert!(q[2][1] > 30 && q[2][0] > q[3][0], "{q:?}");
+    }
 
     #[test]
     fn toasts_stay_long_enough_to_read() {

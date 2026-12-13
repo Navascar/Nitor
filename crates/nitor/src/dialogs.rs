@@ -179,7 +179,7 @@ const TABS: [(Tab, &str, &str, &str); 13] = [
     (
         Tab::Screen,
         "Колір з екрана",
-        "Прилади світять кольорами картинки на моніторі, як підсвічування телевізора. Кожен прилад бере колір зі своєї частини екрана.",
+        "Прилади світять кольорами картинки на моніторі, як підсвічування телевізора. Кожен прилад бере колір з найближчого до нього краю екрана.",
         "монітор телевізор екран підсвічування ambilight фільм гра відео кольори синхронізація",
     ),
     (
@@ -1369,7 +1369,6 @@ impl App {
 
     /// `true` — закрити налаштування (поверх відкривається ввімкнення режиму оператора з PIN).
     fn tab_screen(&mut self, ui: &mut Ui) {
-        use nitor_core::screen::{Pace, Zone};
         let mut s = self.v.screen.clone();
         let mut changed = widgets::switch(ui, &mut s.on, "Колір з екрана").changed();
         let err = self.screen.as_ref().map(|c| c.error.lock().unwrap().clone()).unwrap_or_default();
@@ -1378,6 +1377,11 @@ impl App {
         } else if self.screen.as_ref().is_some_and(|c| c.finished()) {
             ui.label(widgets::muted("Захоплення екрана зупинилося. Вимкніть і ввімкніть режим знову."));
         }
+        ui.add_space(S2);
+        ui.label(widgets::muted(
+            "Екран — посередині, прилади — навколо: кожен світить кольором найближчого до нього краю картинки. \
+             Екран і прилади розставляються на Плані.",
+        ));
         ui.add_space(S4);
         // монітор могли щойно підключити — список перечитується раз на кілька секунд
         let t = ui.input(|i| i.time);
@@ -1385,44 +1389,33 @@ impl App {
             self.monitors = crate::screen::monitors();
             self.monitors_t = Some(t);
         }
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs(3));
-        widgets::field_label(ui, "Монітор, з якого береться картинка");
+        let again = if s.on { 40 } else { 3000 };
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(again));
+        // символічний монітор: по краях — кольори, що зараз на екрані, посередині — вибір монітора
+        let w = ui.available_width().min(400.0);
+        let h = w * 9.0 / 16.0;
+        let pad = S1 + S2 + S1;
+        let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), h + 2.0 * pad + S5), Sense::hover());
+        let scr = Rect::from_center_size(pos2(outer.center().x, outer.top() + pad + h / 2.0), vec2(w, h));
+        let p = ui.painter();
+        p.rect_filled(Rect::from_center_size(pos2(scr.center().x, scr.bottom() + S4), vec2(S5, S5)), 0.0, LINE_STRONG);
+        p.rect_filled(
+            Rect::from_center_size(pos2(scr.center().x, outer.bottom() - S1), vec2(w / 3.0, S2)),
+            radius(R_SM),
+            LINE_STRONG,
+        );
+        crate::ui_main::paint_screen(p, scr, self.v.screen_frame.as_deref(), "");
+        let inner = Rect::from_center_size(scr.center(), vec2((w - S5).min(280.0), 60.0));
+        let mut child =
+            ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+        widgets::field_label(&mut child, "Монітор для кольору");
         let mut opts = vec![(None, "Основний".to_string())];
         opts.extend(self.monitors.iter().enumerate().map(|(i, n)| (Some(i + 1), format!("{} — {n}", i + 1))));
         if let Some(m) = s.monitor.filter(|m| *m > self.monitors.len()) {
             opts.push((Some(m), format!("Монітор {m} — не підключено")));
         }
-        changed |= widgets::select(ui, "screen-monitor", &mut s.monitor, &opts, 320.0);
-        ui.add_space(S4);
-        widgets::field_label(ui, "Як швидко світло встигає за картинкою");
-        let pace = [(Pace::Smooth, "Плавно"), (Pace::Normal, "Звичайно"), (Pace::Fast, "Швидко")];
-        changed |= widgets::segmented(ui, Id::new("screen-pace"), &mut s.pace, &pace, None);
-        ui.add_space(S4);
-        widgets::field_label(ui, "Звідки прилад бере колір");
-        ui.label(widgets::muted(
-            "Вибирайте ту частину екрана, біля якої стоїть прилад. Піксельні панелі діляться вздовж неї.",
-        ));
-        ui.add_space(S2);
-        if self.v.show.fixtures.is_empty() {
-            ui.label(widgets::muted("Прилади ще не додано."));
-        }
-        let zones: Vec<(Zone, String)> = Zone::ALL.iter().map(|z| (*z, z.label().to_string())).collect();
-        for fx in &self.v.show.fixtures {
-            ui.horizontal(|ui| {
-                let mut z = s.zone(&fx.id);
-                if widgets::select(ui, ("screen-zone", &fx.id), &mut z, &zones, 180.0) {
-                    s.zones.insert(fx.id.clone(), z);
-                    changed = true;
-                }
-                ui.add_space(S2);
-                let name =
-                    if fx.name.trim().is_empty() { format!("Прилад {}", fx.address) } else { fx.name.clone() };
-                ui.label(RichText::new(name).size(FS_MD));
-            });
-        }
+        changed |= widgets::select(&mut child, "screen-monitor", &mut s.monitor, &opts, inner.width());
         if changed {
-            // зони видалених приладів не тягнемо у файл; «Увесь екран» — типова, її не зберігаємо
-            s.zones.retain(|id, z| *z != Zone::Whole && self.v.show.fixtures.iter().any(|f| &f.id == id));
             self.send(Command::SetScreen(s));
         }
     }
