@@ -197,7 +197,8 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
             skipped += 1;
             continue;
         }
-        let address = address as usize;
+        // адреса з чужого файлу: обмежуємо до суми, інакше величезне число переповнює `end`
+        let address = address.min(DMX_CHANNELS as u64 + 1) as usize;
         let end = address + ch.len() - 1;
         let busy = engine.show.fixtures.iter().any(|f| {
             let a = f.address as usize;

@@ -116,7 +116,8 @@ fn parse(buf: &[u8]) -> Option<Req> {
             _ => {}
         }
     }
-    let body = buf.get(end + 4..end + 4 + len)?;
+    // без суми `end + 4 + len`: чужий Content-Length може бути будь-яким
+    let body = buf.get(end + 4..)?.get(..len)?;
     Some(Req { method, path, token, fetch, body: String::from_utf8_lossy(body).into() })
 }
 
@@ -426,6 +427,7 @@ mod tests {
     fn parses_requests_and_forms() {
         let raw = b"POST /act HTTP/1.1\r\nHost: x\r\nCookie: a=1; nitor=abc\r\nContent-Length: 28\r\nX-Fetch: 1\r\n\r\na=scene%3A%D0%A5%D0%BE%D1%80";
         assert_eq!(parse(&raw[..raw.len() - 5]), None, "тіло ще не дійшло");
+        assert_eq!(parse(b"POST / HTTP/1.1\r\nContent-Length: 18446744073709551615\r\n\r\n"), None);
         let r = parse(raw).unwrap();
         assert_eq!(
             (r.method.as_str(), r.path.as_str(), r.token.as_deref(), r.fetch),

@@ -1007,3 +1007,14 @@ fn deleting_several_fixtures_is_one_undo_step() {
     ok(&mut e, Command::Undo);
     assert_eq!(e.show.fixtures.len(), 3, "одне скасування повертає обидва прилади");
 }
+
+#[test]
+fn scene_file_rejects_address_past_dmx() {
+    let mut e = Engine::new();
+    for addr in [u64::MAX - 1, 513] {
+        let data = json!({"format": "nitor-scene", "version": 2,
+            "fixtures": [{"id": "x", "address": addr, "channels": ["r", "g", "b"], "state": {"r": 255}}]});
+        assert!(import(&mut e, &data).is_err(), "адреса {addr}");
+    }
+    assert!(e.show.fixtures.is_empty());
+}
