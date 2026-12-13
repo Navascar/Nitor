@@ -158,9 +158,8 @@ pub fn can_self_update() -> Option<String> {
         return Some("автооновлення доступне лише у версії для Windows".into());
     }
     let dir = exe_dir()?;
-    let installed = crate::paths::app_dir();
-    let same = dir.canonicalize().ok() == installed.canonicalize().ok();
-    if !same {
+    // встановлена копія (у будь-якій теці, яку вибрали в інсталяторі) має поруч деінсталятор
+    if !dir.join("Uninstall.exe").exists() {
         return Some("програму запущено не з теки встановлення — оновіть її інсталятором".into());
     }
     let probe = dir.join(".write-test");
@@ -333,6 +332,7 @@ impl Updater {
         // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
         std::process::Command::new(&path)
             .args(["/update", "--wait-pid", &std::process::id().to_string()])
+            .args(exe_dir().map(|d| ["--app-dir".into(), d.into_os_string()]).into_iter().flatten())
             .spawn()
             .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
         Ok(())

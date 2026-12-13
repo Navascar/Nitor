@@ -147,17 +147,19 @@ mod imp {
                 core.clone(),
             )
         };
-        // без курсора й жовтої рамки захоплення — де Windows це дозволяє (Windows 11); інакше як є
-        let quiet = settings(pick()?, CursorCaptureSettings::WithoutCursor, DrawBorderSettings::WithoutBorder);
-        Handler::start_free_threaded(quiet)
-            .or_else(|_| {
-                Handler::start_free_threaded(settings(
-                    pick()?,
-                    CursorCaptureSettings::Default,
-                    DrawBorderSettings::Default,
-                ))
-                .map_err(|e| e.to_string())
-            })
-            .map_err(|e| format!("не вдалося захопити екран: {e}"))
+        // без курсора й жовтої рамки захоплення: ніякої позначки на екрані. Windows 10 рамку прибрати
+        // не дозволяє, тому там — пояснення замість рамки
+        Handler::start_free_threaded(settings(
+            pick()?,
+            CursorCaptureSettings::WithoutCursor,
+            DrawBorderSettings::WithoutBorder,
+        ))
+        .map_err(|e| match e {
+            windows_capture::capture::GraphicsCaptureApiError::GraphicsCaptureApiError(
+                windows_capture::graphics_capture_api::Error::BorderConfigUnsupported,
+            ) => "потрібна Windows 11 (Windows 10 малює жовту рамку навколо екрана)".into(),
+            e => e.to_string(),
+        })
+        .map_err(|e| format!("не вдалося захопити екран: {e}"))
     }
 }

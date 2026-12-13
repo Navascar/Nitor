@@ -68,14 +68,20 @@ pub struct Removed {
     pub failed: Vec<PathBuf>,
 }
 
-/// Видаляє програму з теки. Деінсталятор, що зараз працює (`except`), видаляється окремо.
-pub fn uninstall_files(app_dir: &Path, removal: &Removal, except: Option<&Path>) -> Result<Removed, String> {
+/// Видаляє програму з теки `app_dir` і дані з `data_dir` (може бути тією самою текою).
+/// Деінсталятор, що зараз працює (`except`), видаляється окремо.
+pub fn uninstall_files(
+    app_dir: &Path,
+    data_dir: &Path,
+    removal: &Removal,
+    except: Option<&Path>,
+) -> Result<Removed, String> {
     // захист: видаляємо лише теку, схожу на теку Nitor
     let looks_like = app_dir.join(APP_EXE).exists() || app_dir.join(UNINSTALL_EXE).exists();
     if !looks_like {
         return Err(format!("Тека {} не схожа на теку Nitor — її не видалено.", app_dir.display()));
     }
-    let config = app_dir.join("config.json");
+    let config = data_dir.join("config.json");
     let mut out = Removed::default();
     match removal {
         Removal::ProgramOnly => out.data_kept = config.exists(),
@@ -89,27 +95,37 @@ pub fn uninstall_files(app_dir: &Path, removal: &Removal, except: Option<&Path>)
         }
     }
     let keep_data = |name: &str| out.data_kept && (name == "config.json");
-    let Ok(entries) = std::fs::read_dir(app_dir) else { return Ok(out) };
-    for e in entries.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if keep_data(&name) || except.is_some_and(|x| same_file(x, &p)) {
-            continue;
-        }
-        // зіпсовані налаштування, відкладені вбік, — теж дані користувача
-        if out.data_kept && name.starts_with("config.broken-") {
-            continue;
-        }
-        // лише файли, які створює сам Nitor: тека могла виявитися чужою (переносний nitor.exe у «Завантаженнях»)
-        if !ours(&name) || p.is_dir() {
-            continue;
-        }
-        if std::fs::remove_file(&p).is_err() {
-            out.failed.push(p);
+    let separate = !same_file(app_dir, data_dir);
+    let dirs = if separate { vec![app_dir, data_dir] } else { vec![app_dir] };
+    for dir in &dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if keep_data(&name) || except.is_some_and(|x| same_file(x, &p)) {
+                continue;
+            }
+            // зіпсовані налаштування, відкладені вбік, — теж дані користувача
+            if out.data_kept && name.starts_with("config.broken-") {
+                continue;
+            }
+            // лише файли, які створює сам Nitor: тека могла виявитися чужою (переносний nitor.exe у «Завантаженнях»)
+            if !ours(&name) || p.is_dir() {
+                continue;
+            }
+            if std::fs::remove_file(&p).is_err() {
+                out.failed.push(p);
+            }
         }
     }
-    if !out.data_kept && except.is_none() {
-        let _ = std::fs::remove_dir(app_dir);
+    if except.is_none() {
+        // тека програми окремо від даних — порожня після видалення; тека даних — лише без даних
+        if separate {
+            let _ = std::fs::remove_dir(app_dir);
+        }
+        if !out.data_kept {
+            let _ = std::fs::remove_dir(data_dir);
+        }
     }
     Ok(out)
 }
@@ -172,11 +188,22 @@ mod tests {
         install_files(&app, b"a", b"s").unwrap();
         touch(&app.join("config.json"));
         touch(&app.join("nitor.log"));
-        let r = uninstall_files(&app, &Removal::ProgramOnly, None).unwrap();
+        let r = uninstall_files(&app, &app, &Removal::ProgramOnly, None).unwrap();
         assert!(r.data_kept && r.failed.is_empty());
         let left: Vec<String> =
             std::fs::read_dir(&app).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
         assert_eq!(left, ["config.json"]);
+    }
+
+    #[test]
+    fn uninstall_from_custom_folder_keeps_data_elsewhere() {
+        let d = tempfile::tempdir().unwrap();
+        let (app, data) = (d.path().join("Programs/Nitor"), d.path().join("Data/Nitor"));
+        install_files(&app, b"a", b"s").unwrap();
+        touch(&data.join("config.json"));
+        let r = uninstall_files(&app, &data, &Removal::ProgramOnly, None).unwrap();
+        assert!(r.data_kept && r.failed.is_empty());
+        assert!(!app.exists() && data.join("config.json").exists());
     }
 
     #[test]
@@ -186,7 +213,7 @@ mod tests {
         install_files(&app, b"a", b"s").unwrap();
         touch(&app.join("config.json"));
         let parts: BTreeSet<Part> = Part::ALL.into_iter().collect();
-        let r = uninstall_files(&app, &Removal::WithData(parts), None).unwrap();
+        let r = uninstall_files(&app, &app, &Removal::WithData(parts), None).unwrap();
         assert!(!r.data_kept);
         assert!(!app.exists());
     }
@@ -202,7 +229,7 @@ mod tests {
         )
         .unwrap();
         let parts: BTreeSet<Part> = [Part::Scenes].into_iter().collect();
-        let r = uninstall_files(&app, &Removal::WithData(parts.clone()), None).unwrap();
+        let r = uninstall_files(&app, &app, &Removal::WithData(parts.clone()), None).unwrap();
         assert!(r.data_kept);
         let cfg = std::fs::read_to_string(app.join("config.json")).unwrap();
         assert!(!cfg.contains("\"scenes\"") && cfg.contains("fixtures"));
@@ -213,7 +240,7 @@ mod tests {
     fn refuses_foreign_folder() {
         let d = tempfile::tempdir().unwrap();
         touch(&d.path().join("important.docx"));
-        assert!(uninstall_files(d.path(), &Removal::ProgramOnly, None).is_err());
+        assert!(uninstall_files(d.path(), d.path(), &Removal::ProgramOnly, None).is_err());
         assert!(d.path().join("important.docx").exists());
     }
 
@@ -224,7 +251,7 @@ mod tests {
         for f in ["nitor.exe", "nitor.log", "config.broken-1.json", "photo.jpg", "Docs/report.docx", "nitor.exe.bak"] {
             touch(&d.path().join(f));
         }
-        let r = uninstall_files(d.path(), &Removal::WithData(Part::ALL.into_iter().collect()), None).unwrap();
+        let r = uninstall_files(d.path(), d.path(), &Removal::WithData(Part::ALL.into_iter().collect()), None).unwrap();
         assert!(r.failed.is_empty());
         let mut left: Vec<String> =
             std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
@@ -239,7 +266,7 @@ mod tests {
         let app = d.path().join("Nitor");
         install_files(&app, b"a", b"s").unwrap();
         let me = app.join(UNINSTALL_EXE);
-        uninstall_files(&app, &Removal::WithData(Part::ALL.into_iter().collect()), Some(&me)).unwrap();
+        uninstall_files(&app, &app, &Removal::WithData(Part::ALL.into_iter().collect()), Some(&me)).unwrap();
         assert!(me.exists() && !app.join(APP_EXE).exists());
     }
 }

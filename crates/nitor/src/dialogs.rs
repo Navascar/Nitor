@@ -204,7 +204,7 @@ const TABS: [(Tab, &str, &str, &str); 13] = [
         Tab::About,
         "Про програму",
         "Версія програми та її оновлення (перевіряються під час запуску і щогодини). Тут же — журнал nitor.log з теки %LOCALAPPDATA%\\Nitor, якщо щось не працює.",
-        "версія оновлення журнал",
+        "версія оновлення журнал ярлик робочий стіл меню пуск",
     ),
 ];
 
@@ -1820,6 +1820,21 @@ impl App {
         if u.available && !u.notes.is_empty() {
             notes_box(ui, &u.notes);
         }
+        ui.add_space(S5);
+        widgets::field_label(ui, "Ярлики");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S3;
+            for (start_menu, label) in [(false, "Ярлик на робочому столі"), (true, "Ярлик у меню «Пуск»")]
+            {
+                if btn(label).icon("plus").show(ui).clicked() {
+                    match crate::winshell::create_shortcut(start_menu) {
+                        Ok(_) if start_menu => self.toast("Ярлик додано в меню «Пуск»", true),
+                        Ok(_) => self.toast("Ярлик створено на робочому столі", true),
+                        Err(e) => self.toast(&format!("Не вдалося створити ярлик: {e}"), false),
+                    }
+                }
+            }
+        });
     }
 
     // ----------------------------------------------------------- новий прилад --

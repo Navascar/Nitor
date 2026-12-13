@@ -1,7 +1,7 @@
 //! Nitor-Setup.exe — встановлення й видалення Nitor (права адміністратора не потрібні).
 //!
 //! * без параметрів — вікно встановлення (ярлики на вибір);
-//! * `/S` — тихе встановлення (обидва ярлики; `--no-desktop`, `--no-start-menu`);
+//! * `/S` — тихе встановлення (обидва ярлики; `--no-desktop`, `--no-start-menu`, тека — `--app-dir`);
 //! * `/update --wait-pid N` — оновлення з програми: дочекатися її завершення, замінити файли, запустити;
 //! * `Uninstall.exe` (копія інсталятора в теці програми) або `/uninstall` — вікно видалення;
 //!   `/S` — повне видалення без запитань.
@@ -107,8 +107,7 @@ struct Shortcuts {
     start_menu: bool,
 }
 
-fn run_install(job: &Shared, sc: Shortcuts) -> Result<String, String> {
-    let app_dir = sys::app_dir();
+fn run_install(job: &Shared, sc: Shortcuts, app_dir: PathBuf) -> Result<String, String> {
     note(job, format!("Nitor {VERSION} — встановлення в {}", app_dir.display()));
     let app = install::payload()?;
     let setup = std::fs::read(std::env::current_exe().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -118,6 +117,13 @@ fn run_install(job: &Shared, sc: Shortcuts) -> Result<String, String> {
     }
     step(job, "Копіювання файлів", 0.5);
     install::install_files(&app_dir, &app, &setup)?;
+    // програму перенесли в іншу теку — стара копія не лишається (дані лишаються в теці даних)
+    let old = sys::program_dir();
+    if old != app_dir && old.join(APP_EXE).exists() {
+        if let Err(e) = install::uninstall_files(&old, &sys::app_dir(), &Removal::ProgramOnly, None) {
+            note(job, e);
+        }
+    }
     let exe = app_dir.join(APP_EXE);
     step(job, "Ярлики", 0.75);
     for (want, link) in [(sc.desktop, sys::desktop_link()), (sc.start_menu, sys::start_menu_link())] {
@@ -138,8 +144,7 @@ fn run_install(job: &Shared, sc: Shortcuts) -> Result<String, String> {
 }
 
 /// Оновлення з програми: тихо, без вікна; світло не гасне (програма вже завершилась без блекауту).
-fn run_update(job: &Shared, pid: Option<u32>) -> Result<(), String> {
-    let app_dir = sys::app_dir();
+fn run_update(job: &Shared, pid: Option<u32>, app_dir: &Path) -> Result<(), String> {
     note(job, format!("Nitor {VERSION} — оновлення в {}", app_dir.display()));
     if let Some(pid) = pid {
         sys::wait_pid(pid, 60);
@@ -149,8 +154,8 @@ fn run_update(job: &Shared, pid: Option<u32>) -> Result<(), String> {
     }
     let app = install::payload()?;
     let setup = std::fs::read(std::env::current_exe().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    install::install_files(&app_dir, &app, &setup)?;
-    sys::register(&app_dir, &sys::RegInfo { version: VERSION, size_kb: install::installed_size_kb(&app) })?;
+    install::install_files(app_dir, &app, &setup)?;
+    sys::register(app_dir, &sys::RegInfo { version: VERSION, size_kb: install::installed_size_kb(&app) })?;
     sys::launch(&app_dir.join(APP_EXE))?;
     note(job, "Оновлено, Nitor запущено");
     Ok(())
@@ -174,7 +179,7 @@ fn run_uninstall(job: &Shared, app_dir: &Path, removal: &Removal) -> Result<Stri
     }
     step(job, "config.json", 0.5);
     let me = std::env::current_exe().ok();
-    let r = install::uninstall_files(app_dir, removal, me.as_deref())?;
+    let r = install::uninstall_files(app_dir, &sys::app_dir(), removal, me.as_deref())?;
     step(job, "Реєстрація", 0.9);
     sys::unregister();
     sys::notify_shell();
@@ -190,7 +195,7 @@ fn run_uninstall(job: &Shared, app_dir: &Path, removal: &Removal) -> Result<Stri
     } else if removal == &Removal::ProgramOnly {
         format!(
             "Збережені дані залишилися в теці {}. Після повторного встановлення вони з'являться знову.",
-            app_dir.display()
+            sys::app_dir().display()
         )
     } else {
         format!("Готово. Дані залишено: {}.", install::kept_parts(removal).join(", ").to_lowercase())
@@ -270,12 +275,13 @@ fn main() {
     }
     if args.update {
         let job: Shared = Default::default();
-        let code = match run_update(&job, args.wait_pid) {
+        let app_dir = args.app_dir.clone().unwrap_or_else(sys::program_dir);
+        let code = match run_update(&job, args.wait_pid, &app_dir) {
             Ok(()) => 0,
             Err(e) => {
                 note(&job, format!("Оновлення не вдалося: {e}"));
                 // програма вже закрилася заради оновлення — запускаємо ту версію, що є
-                let exe = sys::app_dir().join(APP_EXE);
+                let exe = app_dir.join(APP_EXE);
                 if exe.exists() {
                     if let Err(e) = sys::launch(&exe) {
                         note(&job, format!("Не вдалося запустити Nitor: {e}"));
@@ -289,7 +295,7 @@ fn main() {
     if args.silent {
         let job: Shared = Default::default();
         let sc = Shortcuts { desktop: !args.no_desktop, start_menu: !args.no_start_menu };
-        let code = match run_install(&job, sc) {
+        let code = match run_install(&job, sc, args.app_dir.clone().unwrap_or_else(sys::program_dir)) {
             Ok(_) => 0,
             Err(e) => {
                 note(&job, e);
@@ -321,6 +327,8 @@ struct Gui {
     job: Shared,
     desktop: bool,
     start_menu: bool,
+    /// тека встановлення, як її видно в полі
+    dir: String,
     with_data: bool,
     parts: BTreeSet<Part>,
     show_log: bool,
@@ -363,6 +371,7 @@ fn gui(mode: Mode) -> i32 {
                 job: Default::default(),
                 desktop: true,
                 start_menu: true,
+                dir: sys::program_dir().display().to_string(),
                 with_data: false,
                 parts: Part::ALL.into_iter().collect(),
                 show_log: false,
@@ -392,7 +401,8 @@ impl Gui {
             Mode::Install => {
                 let sc = Shortcuts { desktop: self.desktop, start_menu: self.start_menu };
                 job.lock().unwrap().heading = "Встановлення…".into();
-                Box::new(move |j| run_install(j, sc))
+                let dir = PathBuf::from(self.dir.trim());
+                Box::new(move |j| run_install(j, sc, dir))
             }
             Mode::Uninstall { app_dir } => {
                 let removal = if self.with_data { Removal::WithData(self.parts.clone()) } else { Removal::ProgramOnly };
@@ -512,6 +522,8 @@ impl eframe::App for Gui {
                             ui.add_space(S4);
                             match &self.mode {
                                 Mode::Install => {
+                                    self.dir_picker(ui);
+                                    ui.add_space(S4);
                                     widgets::check(ui, &mut self.desktop, "Створити ярлик на робочому столі");
                                     ui.add_space(S3);
                                     widgets::check(ui, &mut self.start_menu, "Додати ярлик у меню «Пуск»");
@@ -561,8 +573,8 @@ impl eframe::App for Gui {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             let (main, second) = self.buttons(install);
                             if let Some((text, kind)) = main {
-                                main_clicked =
-                                    btn(text).kind(kind).enabled(self.phase != Phase::Working).show(ui).clicked();
+                                let ok = self.phase != Phase::Working && (!install || self.dir_ok());
+                                main_clicked = btn(text).kind(kind).enabled(ok).show(ui).clicked();
                             }
                             if let Some(text) = second {
                                 second_clicked = btn(text).enabled(self.phase != Phase::Working).show(ui).clicked();
@@ -586,7 +598,7 @@ impl eframe::App for Gui {
                 Phase::Ask | Phase::Failed => self.start(ctx),
                 Phase::Done => {
                     if install {
-                        let _ = sys::launch(&sys::app_dir().join(APP_EXE));
+                        let _ = sys::launch(&PathBuf::from(self.dir.trim()).join(APP_EXE));
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -622,6 +634,36 @@ impl Gui {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         ctx.request_repaint();
+    }
+
+    /// Шлях у полі придатний для встановлення.
+    fn dir_ok(&self) -> bool {
+        Path::new(self.dir.trim()).is_absolute()
+    }
+
+    /// «Тека встановлення»: поле з шляхом і «Змінити…» (вибрана тека отримує підтеку Nitor).
+    fn dir_picker(&mut self, ui: &mut egui::Ui) {
+        widgets::field_label(ui, "Тека встановлення");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S2;
+            let change = "Змінити…";
+            let bw = widgets::text_width(ui, change, font(FS_MD)) + 2.0 * S4;
+            widgets::input(ui, &mut self.dir, "Наприклад, D:\\Програми\\Nitor", ui.available_width() - bw - S2);
+            if btn(change).show(ui).clicked() {
+                let start = PathBuf::from(self.dir.trim());
+                let start = start.parent().filter(|p| p.is_dir()).unwrap_or(&start).to_path_buf();
+                if let Some(d) =
+                    rfd::FileDialog::new().set_title("Тека встановлення Nitor").set_directory(start).pick_folder()
+                {
+                    let ends_nitor = d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Nitor"));
+                    self.dir = if ends_nitor { d } else { d.join("Nitor") }.display().to_string();
+                }
+            }
+        });
+        if !self.dir_ok() {
+            ui.add_space(S1);
+            ui.label(RichText::new("Вкажіть повний шлях до теки, наприклад C:\\Nitor.").size(FS_SM).color(DANGER));
+        }
     }
 
     /// Основна й друга кнопки внизу вікна.

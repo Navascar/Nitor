@@ -312,6 +312,46 @@ mod imp {
             }
         }
     }
+
+    /// Ярлик на цей nitor.exe на робочому столі чи в меню «Пуск» (з ідентифікатором програми, як в інсталяторі).
+    pub fn create_shortcut(start_menu: bool) -> Result<std::path::PathBuf, String> {
+        use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+            IPersistFile,
+        };
+        use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+        use windows::Win32::UI::Shell::{
+            FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
+        };
+        use windows::core::{HSTRING, Interface, PROPVARIANT};
+        let e = |e: windows::core::Error| e.message();
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        unsafe {
+            let id = if start_menu { &FOLDERID_Programs } else { &FOLDERID_Desktop };
+            let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(e)?;
+            let dir = p.to_string().map_err(|e| e.to_string());
+            CoTaskMemFree(Some(p.0 as _));
+            let link = std::path::PathBuf::from(dir?).join("Nitor.lnk");
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(e)?;
+            sl.SetPath(&HSTRING::from(exe.as_os_str())).map_err(e)?;
+            if let Some(d) = exe.parent() {
+                sl.SetWorkingDirectory(&HSTRING::from(d.as_os_str())).map_err(e)?;
+            }
+            sl.SetIconLocation(&HSTRING::from(exe.as_os_str()), 0).map_err(e)?;
+            sl.SetDescription(&HSTRING::from("Nitor — керування RGB-прожекторами")).map_err(e)?;
+            let store: IPropertyStore = sl.cast().map_err(e)?;
+            store.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(super::APP_ID)).map_err(e)?;
+            store.Commit().map_err(e)?;
+            if let Some(d) = link.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let pf: IPersistFile = sl.cast().map_err(e)?;
+            pf.Save(&HSTRING::from(link.as_os_str()), true).map_err(e)?;
+            Ok(link)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -370,6 +410,10 @@ mod imp {
 
     pub fn set_autostart(_on: bool) -> Result<(), String> {
         Err("автозапуск доступний лише у Windows".into())
+    }
+
+    pub fn create_shortcut(_start_menu: bool) -> Result<std::path::PathBuf, String> {
+        Err("ярлики доступні лише у Windows".into())
     }
 }
 

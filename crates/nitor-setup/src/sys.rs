@@ -6,7 +6,13 @@ use std::path::{Path, PathBuf};
 pub const APP_ID: &str = "Navascar.Nitor";
 pub const UNINST_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nitor";
 
+/// Тека даних (`config.json`, журнал); програма за замовчуванням ставиться сюди ж.
 pub use nitor_core::app_dir;
+
+/// Тека встановленої програми: записана інсталятором у реєстр, інакше тека даних.
+pub fn program_dir() -> PathBuf {
+    imp::installed_dir().filter(|d| d.is_absolute()).unwrap_or_else(app_dir)
+}
 
 pub struct RegInfo<'a> {
     pub version: &'a str,
@@ -98,6 +104,13 @@ mod imp {
         Ok(())
     }
 
+    pub fn installed_dir() -> Option<PathBuf> {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+        let k = RegKey::predef(HKEY_CURRENT_USER).open_subkey(UNINST_KEY).ok()?;
+        k.get_value::<String, _>("InstallLocation").ok().filter(|s| !s.is_empty()).map(PathBuf::from)
+    }
+
     pub fn unregister() {
         use winreg::RegKey;
         use winreg::enums::HKEY_CURRENT_USER;
@@ -174,6 +187,9 @@ mod imp {
     pub fn register(_app_dir: &Path, info: &RegInfo) -> Result<(), String> {
         log::debug!("{UNINST_KEY}: {} ({} КБ), {APP_ID}", info.version, info.size_kb);
         Ok(())
+    }
+    pub fn installed_dir() -> Option<PathBuf> {
+        None
     }
     pub fn unregister() {}
     pub fn app_running() -> bool {

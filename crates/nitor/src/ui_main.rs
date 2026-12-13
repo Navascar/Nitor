@@ -238,8 +238,9 @@ impl App {
     /// Ліва частина заголовка: логотип, назва, вихід DMX, майстер, «Очистити», «Спалах», Blackout.
     fn title_left(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.x = S3;
+        // лише полум'я, без квадрата-фону
         let logo = ui.add(
-            egui::Image::new(egui::include_image!("../../../assets/icon.svg")).fit_to_exact_size(vec2(32.0, 32.0)),
+            egui::Image::new(egui::include_image!("../../../assets/logo.svg")).fit_to_exact_size(vec2(32.0, 32.0)),
         );
         // назва й версія — однією лінією по низу літер
         ui.spacing_mut().item_spacing.x = S2;
