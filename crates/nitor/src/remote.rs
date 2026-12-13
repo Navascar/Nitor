@@ -93,6 +93,8 @@ struct Req {
     path: String,
     token: Option<String>,
     fetch: bool,
+    host: Option<String>,
+    origin: Option<String>,
     body: String,
 }
 
@@ -103,13 +105,15 @@ fn parse(buf: &[u8]) -> Option<Req> {
     let mut lines = head.split("\r\n");
     let mut first = lines.next()?.split(' ');
     let (method, path) = (first.next()?.to_string(), first.next()?.to_string());
-    let (mut len, mut token, mut fetch) = (0usize, None, false);
+    let (mut len, mut token, mut fetch, mut host, mut origin) = (0usize, None, false, None, None);
     for l in lines {
         let Some((k, v)) = l.split_once(':') else { continue };
         let v = v.trim();
         match k.trim().to_ascii_lowercase().as_str() {
             "content-length" => len = v.parse().ok()?,
             "x-fetch" => fetch = true,
+            "host" => host = Some(v.to_string()),
+            "origin" => origin = Some(v.to_string()),
             "cookie" => {
                 token = v.split(';').filter_map(|c| c.trim().strip_prefix("nitor=")).next().map(String::from);
             }
@@ -118,7 +122,18 @@ fn parse(buf: &[u8]) -> Option<Req> {
     }
     // без суми `end + 4 + len`: чужий Content-Length може бути будь-яким
     let body = buf.get(end + 4..)?.get(..len)?;
-    Some(Req { method, path, token, fetch, body: String::from_utf8_lossy(body).into() })
+    Some(Req { method, path, token, fetch, host, origin, body: String::from_utf8_lossy(body).into() })
+}
+
+/// Запит прийшов на IP-адресу пульта, а форма — з самої сторінки пульта. Інакше це чужий сайт у браузері
+/// когось у мережі: через DNS rebinding (`Host` — його домен) чи прямий POST (`Origin` — його адреса).
+fn same_origin(req: &Req) -> bool {
+    let Some(host) = req.host.as_deref() else { return false };
+    let name =
+        host.rsplit_once(':').filter(|(h, p)| !h.ends_with(':') && p.parse::<u16>().is_ok()).map_or(host, |(h, _)| h);
+    let ip = name.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
+    (ip || name.eq_ignore_ascii_case("localhost"))
+        && req.origin.as_deref().is_none_or(|o| o.eq_ignore_ascii_case(&format!("http://{host}")))
 }
 
 /// Значення поля форми `application/x-www-form-urlencoded`.
@@ -175,6 +190,9 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
             return respond(&mut conn, "413 Payload Too Large", "", "");
         }
     };
+    if !same_origin(&req) {
+        return respond(&mut conn, "403 Forbidden", "", "Відкрийте пульт за IP-адресою комп'ютера");
+    }
     let pin = core.lock().engine.pin.clone();
     if st.pin != pin {
         st.sessions.clear();
@@ -445,5 +463,24 @@ mod tests {
             "кожна серія помилок — довша пауза"
         );
         assert_eq!(esc("<b \"x\">&"), "&lt;b &quot;x&quot;&gt;&amp;");
+        let req = |h: &str| parse(format!("POST /login HTTP/1.1\r\n{h}\r\n\r\n").as_bytes()).unwrap();
+        for ok in [
+            "Host: 192.168.1.5:8820",
+            "Host: 192.168.1.5",
+            "Host: [fe80::1]:8820",
+            "Host: localhost:8820",
+            "Host: 10.0.0.2:8820\r\nOrigin: http://10.0.0.2:8820",
+        ] {
+            assert!(same_origin(&req(ok)), "{ok}");
+        }
+        for bad in [
+            "X: 1",
+            "Host: evil.example:8820",
+            "Host: 192.168.1.5.evil.example",
+            "Host: 10.0.0.2:8820\r\nOrigin: http://evil.example",
+            "Host: 10.0.0.2:8820\r\nOrigin: null",
+        ] {
+            assert!(!same_origin(&req(bad)), "{bad}");
+        }
     }
 }

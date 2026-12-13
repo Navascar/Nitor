@@ -1,8 +1,9 @@
 //! Оновлення з GitHub Releases: перевірка під час запуску й далі щогодини (без мережі — кожні
 //! 10 хвилин), завантаження `Nitor-Setup.exe` і тихе встановлення поверх. Інсталятор чекає, поки
 //! програма завершиться, замінює файли й запускає нову версію. Світло під час оновлення не гасне.
-//! Інсталятор запускається лише з дійсним підписом `Nitor-Setup.exe.sig` (Ed25519 над SHA-256 файлу):
-//! без нього підмінений реліз чи зламаний обліковий запис GitHub не встановить чужу програму.
+//! Інсталятор запускається лише з дійсним підписом `Nitor-Setup.exe.vsig` (Ed25519 над SHA-256 файлу й версією):
+//! без нього підмінений реліз чи зламаний обліковий запис GitHub не встановить чужу програму, а версія
+//! в підписі не дає підсунути старий підписаний інсталятор під новим тегом. `.sig` (лише SHA-256) — для старих версій.
 
 use sha2::Digest;
 use std::io::Read;
@@ -274,7 +275,7 @@ impl Updater {
 
     /// Завантажити й запустити інсталятор нової версії.
     pub fn apply(&self) {
-        let url = {
+        let (url, version) = {
             let mut s = self.state.lock().unwrap();
             if !s.available || matches!(s.status, Status::Installing | Status::Restarting) {
                 return;
@@ -283,33 +284,34 @@ impl Updater {
             s.status = Status::Installing;
             s.error.clear();
             s.progress = "Підготовка…".into();
-            url
+            (url, s.latest.clone())
         };
         let me = self.clone();
-        let _ = std::thread::Builder::new().name("update-install".into()).spawn(move || match me.install(&url) {
-            Ok(()) => me.set(|s| {
-                s.status = Status::Restarting;
-                s.progress = "Перезапуск…".into();
-            }),
-            Err(e) => {
-                log::error!("Оновлення не вдалося: {e}");
-                me.set(|s| {
-                    s.status = Status::Idle;
-                    s.error = format!("Оновлення не вдалося: {e}");
-                });
-            }
-        });
+        let _ =
+            std::thread::Builder::new().name("update-install".into()).spawn(move || match me.install(&url, &version) {
+                Ok(()) => me.set(|s| {
+                    s.status = Status::Restarting;
+                    s.progress = "Перезапуск…".into();
+                }),
+                Err(e) => {
+                    log::error!("Оновлення не вдалося: {e}");
+                    me.set(|s| {
+                        s.status = Status::Idle;
+                        s.error = format!("Оновлення не вдалося: {e}");
+                    });
+                }
+            });
     }
 
-    fn install(&self, url: &str) -> Result<(), String> {
+    fn install(&self, url: &str, version: &str) -> Result<(), String> {
         if let Some(reason) = can_self_update() {
             return Err(reason);
         }
         self.set(|s| s.progress = "Завантаження…".into());
-        // підпис лежить у релізі поруч: …/download/vX/Nitor-Setup.exe.sig
+        // підпис лежить у релізі поруч: …/download/vX/Nitor-Setup.exe.vsig
         let mut sig = vec![];
         agent(Duration::from_secs(30))
-            .get(&format!("{url}.sig"))
+            .get(&format!("{url}.vsig"))
             .call()
             .map_err(|e| format!("не вдалося завантажити підпис оновлення: {e}"))?
             .into_reader()
@@ -318,8 +320,34 @@ impl Updater {
             .map_err(|e| e.to_string())?;
         let resp = agent(Duration::from_secs(300)).get(url).call().map_err(|e| e.to_string())?;
         let total: u64 = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("Nitor-Setup-{}.exe", self.info().latest));
-        let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        // назва з тегу релізу — лише цифри, літери й крапки, щоб тег не вивів файл за межі TEMP
+        let safe: String = version.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
+        let path = std::env::temp_dir().join(format!("Nitor-Setup-{safe}.exe"));
+        let r = self.download(resp, total, &path, version, &sig);
+        if r.is_err() {
+            // недокачаний чи непідписаний файл не лишається в TEMP
+            let _ = std::fs::remove_file(&path);
+        }
+        r?;
+        self.set(|s| s.progress = "Встановлення…".into());
+        // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
+        std::process::Command::new(&path)
+            .args(["/update", "--wait-pid", &std::process::id().to_string()])
+            .spawn()
+            .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
+        Ok(())
+    }
+
+    /// Завантажує інсталятор у `path` і перевіряє підпис над SHA-256 і версією.
+    fn download(
+        &self,
+        resp: ureq::Response,
+        total: u64,
+        path: &std::path::Path,
+        version: &str,
+        sig: &[u8],
+    ) -> Result<(), String> {
+        let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
         let mut reader = resp.into_reader();
         let mut buf = vec![0u8; 64 * 1024];
         let mut done = 0u64;
@@ -340,22 +368,17 @@ impl Updater {
         if total > 0 && done != total {
             return Err("файл оновлення завантажено не повністю".into());
         }
-        if let Err(e) = verify(SIGN_KEY_HEX, &hash.finalize().into(), &sig) {
-            let _ = std::fs::remove_file(&path);
-            return Err(e);
-        }
-        self.set(|s| s.progress = "Встановлення…".into());
-        // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
-        std::process::Command::new(&path)
-            .args(["/update", "--wait-pid", &std::process::id().to_string()])
-            .spawn()
-            .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
-        Ok(())
+        verify(SIGN_KEY_HEX, &signed_message(&hash.finalize().into(), version), sig)
     }
 }
 
-/// Чи підписано файл (його SHA-256) секретним ключем до відкритого `key_hex`.
-fn verify(key_hex: &str, digest: &[u8; 32], sig: &[u8]) -> Result<(), String> {
+/// Що підписано в `.vsig`: SHA-256 файлу, а за ним версія («2.5.0»), як у release.yml.
+fn signed_message(digest: &[u8; 32], version: &str) -> Vec<u8> {
+    [digest.as_slice(), version.as_bytes()].concat()
+}
+
+/// Чи підписано `msg` секретним ключем до відкритого `key_hex`.
+fn verify(key_hex: &str, msg: &[u8], sig: &[u8]) -> Result<(), String> {
     let key_hex = key_hex.trim();
     let key: Option<[u8; 32]> = (key_hex.len() == 64)
         .then(|| (0..32).map(|i| u8::from_str_radix(key_hex.get(2 * i..2 * i + 2)?, 16).ok()).collect())
@@ -364,7 +387,7 @@ fn verify(key_hex: &str, digest: &[u8; 32], sig: &[u8]) -> Result<(), String> {
     let key = key.ok_or("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів")?;
     let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| "неправильний ключ перевірки оновлень")?;
     let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| "пошкоджений підпис оновлення")?;
-    key.verify_strict(digest, &sig)
+    key.verify_strict(msg, &sig)
         .map_err(|_| "підпис оновлення не збігається — файл не від Nitor, його не запущено".into())
 }
 
@@ -405,14 +428,18 @@ mod tests {
 
     #[test]
     fn signature() {
-        // підписано так само, як у release.yml: openssl pkeyutl -sign -rawin над SHA-256 файлу (тестовий ключ)
-        let key = "a06aa842e7df6f9c72399014a4e13e4457b38407a660fabfd68ae1be12b08257";
-        let sig: Vec<u8> = (0..64).map(|i| u8::from_str_radix(&"967c1edb64b231fc2edf4c10be8cce7551dff99c2b31ea255e9ab158e889d1894abedbe7b360aee230d0b0695ddebcb7ca44b2ae28758ffcfa512c4401c1750a"[2 * i..2 * i + 2], 16).unwrap()).collect();
-        let digest = |b: &[u8]| -> [u8; 32] { sha2::Sha256::digest(b).into() };
-        assert_eq!(verify(key, &digest(b"Nitor test installer"), &sig), Ok(()));
-        assert!(verify(key, &digest(b"Nitor test installer!"), &sig).is_err(), "інший файл");
-        assert!(verify(key, &digest(b"Nitor test installer"), &sig[..63]).is_err(), "обрізаний підпис");
-        assert!(verify("", &digest(b"Nitor test installer"), &sig).is_err(), "немає ключа");
+        // підписано так само, як у release.yml: openssl pkeyutl -sign -rawin над SHA-256 файлу й версією (тестовий ключ)
+        let key = "ff354160ab7bfa0f0723023dcf11350a6f85e879092a830f5350651ea095e0cf";
+        let sig: Vec<u8> = (0..64).map(|i| u8::from_str_radix(&"12f42edc3620e2e756ff885ab83419594109d586bb09be43d6aff8ccf37dcafb2ef893acabe1de641b02c118e94fa8b16430f5ee5122411367d4240c8fccee08"[2 * i..2 * i + 2], 16).unwrap()).collect();
+        let msg = |b: &[u8], v: &str| signed_message(&sha2::Sha256::digest(b).into(), v);
+        assert_eq!(verify(key, &msg(b"Nitor test installer", "2.5.0"), &sig), Ok(()));
+        assert!(verify(key, &msg(b"Nitor test installer!", "2.5.0"), &sig).is_err(), "інший файл");
+        assert!(
+            verify(key, &msg(b"Nitor test installer", "9.9.9"), &sig).is_err(),
+            "старий інсталятор під новим тегом"
+        );
+        assert!(verify(key, &msg(b"Nitor test installer", "2.5.0"), &sig[..63]).is_err(), "обрізаний підпис");
+        assert!(verify("", &msg(b"Nitor test installer", "2.5.0"), &sig).is_err(), "немає ключа");
     }
 
     #[test]

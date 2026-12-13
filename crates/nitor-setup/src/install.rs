@@ -100,8 +100,11 @@ pub fn uninstall_files(app_dir: &Path, removal: &Removal, except: Option<&Path>)
         if out.data_kept && name.starts_with("config.broken-") {
             continue;
         }
-        let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
-        if r.is_err() {
+        // лише файли, які створює сам Nitor: тека могла виявитися чужою (переносний nitor.exe у «Завантаженнях»)
+        if !ours(&name) || p.is_dir() {
+            continue;
+        }
+        if std::fs::remove_file(&p).is_err() {
             out.failed.push(p);
         }
     }
@@ -109,6 +112,19 @@ pub fn uninstall_files(app_dir: &Path, removal: &Removal, except: Option<&Path>)
         let _ = std::fs::remove_dir(app_dir);
     }
     Ok(out)
+}
+
+/// Файл, який кладе в теку програма чи інсталятор (з тимчасовими `.new`/`.old`, журналом і налаштуваннями).
+fn ours(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let stem = n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s);
+    let installed = [APP_EXE, UNINSTALL_EXE, LICENSES].iter().any(|f| {
+        let f = f.to_ascii_lowercase();
+        n == f || f.rsplit_once('.').is_some_and(|(s, _)| s == stem && (n.ends_with(".new") || n.ends_with(".old")))
+    });
+    let data = ["config.json", "config.tmp", "nitor.log", "nitor.log.1", ".write-test"].contains(&n.as_str())
+        || (n.starts_with("config.broken-") && n.ends_with(".json"));
+    installed || data
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -199,6 +215,22 @@ mod tests {
         touch(&d.path().join("important.docx"));
         assert!(uninstall_files(d.path(), &Removal::ProgramOnly, None).is_err());
         assert!(d.path().join("important.docx").exists());
+    }
+
+    #[test]
+    fn uninstall_leaves_foreign_files() {
+        // переносний nitor.exe у теці з чужими файлами: видаляється лише своє
+        let d = tempfile::tempdir().unwrap();
+        for f in ["nitor.exe", "nitor.log", "config.broken-1.json", "photo.jpg", "Docs/report.docx", "nitor.exe.bak"] {
+            touch(&d.path().join(f));
+        }
+        let r = uninstall_files(d.path(), &Removal::WithData(Part::ALL.into_iter().collect()), None).unwrap();
+        assert!(r.failed.is_empty());
+        let mut left: Vec<String> =
+            std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+        left.sort();
+        assert_eq!(left, ["Docs", "nitor.exe.bak", "photo.jpg"]);
+        assert!(ours("Uninstall.old") && ours("THIRD_PARTY_LICENSES.new") && ours("NITOR.EXE") && !ours("nitor.txt"));
     }
 
     #[test]
