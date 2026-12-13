@@ -1352,7 +1352,6 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(egui::pos2(60.0, 16.0))], 0.0);
         frame(vec![wheel(1.0)], 0.1);
         frame(vec![wheel(-2.0)], 0.2);
-        drop(frame);
         // 5 % від 255 — крок 13: угору на клацання, униз на два
         assert_eq!(v, 87.0);
     }
