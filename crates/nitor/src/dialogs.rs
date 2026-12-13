@@ -1391,20 +1391,12 @@ impl App {
         }
         let again = if s.on { 40 } else { 3000 };
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(again));
-        // символічний монітор: по краях — кольори, що зараз на екрані, посередині — вибір монітора
+        // символічний екран: по краях — кольори, що зараз на ньому, посередині — вибір монітора
         let w = ui.available_width().min(400.0);
         let h = w * 9.0 / 16.0;
-        let pad = S1 + S2 + S1;
-        let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), h + 2.0 * pad + S5), Sense::hover());
-        let scr = Rect::from_center_size(pos2(outer.center().x, outer.top() + pad + h / 2.0), vec2(w, h));
-        let p = ui.painter();
-        p.rect_filled(Rect::from_center_size(pos2(scr.center().x, scr.bottom() + S4), vec2(S5, S5)), 0.0, LINE_STRONG);
-        p.rect_filled(
-            Rect::from_center_size(pos2(scr.center().x, outer.bottom() - S1), vec2(w / 3.0, S2)),
-            radius(R_SM),
-            LINE_STRONG,
-        );
-        crate::ui_main::paint_screen(p, scr, self.v.screen_frame.as_deref(), "");
+        let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+        let scr = Rect::from_center_size(outer.center(), vec2(w, h));
+        crate::ui_main::paint_screen(ui.painter(), scr, self.v.screen_frame.as_deref(), "");
         let inner = Rect::from_center_size(scr.center(), vec2((w - S5).min(280.0), 60.0));
         let mut child =
             ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));

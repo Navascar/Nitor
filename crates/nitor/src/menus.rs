@@ -164,7 +164,7 @@ impl App {
         m.push(item("list", "Вибрати всі такі самі прилади", Act::SelectSameProfile(f.profile.clone())));
         if in_sel.len() == 1 {
             m.push(item("settings", "Властивості", Act::OpenProps(fid.clone())).key(Some("2×клік".into())));
-            m.push(item("copy", "Дублювати", Act::Duplicate(fid.clone())));
+            m.push(item("copy", "Новий такий самий прилад", Act::Duplicate(fid.clone())));
         }
         // копії плитки на плані: однакові прилади на одній адресі DMX показуються всі
         let copy = self.menu_copy.take();
@@ -174,7 +174,7 @@ impl App {
             more.push([x + 4, y + 4]);
             m.push(item(
                 "plus",
-                "Ще одна плитка на плані",
+                "Дублювати на плані (ті самі канали)",
                 Act::Cmd(Command::PlaceCopies { id: fid.clone(), copies: more }),
             ));
             if let Some(k) = copy.filter(|k| *k < f.copies.len()) {
@@ -186,6 +186,17 @@ impl App {
                     Act::Cmd(Command::PlaceCopies { id: fid.clone(), copies: less }),
                 ));
             }
+        }
+        if self.v.prefs.plan && self.v.screen.on {
+            let ids = in_sel.clone();
+            let skip = ids.iter().any(|id| !self.v.screen.skip.contains(id));
+            let label = if skip {
+                "Не брати колір з екрана"
+            } else {
+                "Брати колір з екрана"
+            };
+            let icon = if skip { "monitorOff" } else { "monitor" };
+            m.push(item(icon, label, Act::ScreenSkip(ids, skip)));
         }
         if !whole.is_empty() {
             m.push(Item::Sep);

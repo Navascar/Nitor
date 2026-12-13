@@ -1033,13 +1033,17 @@ fn screen_colors_drive_fixtures() {
     // ліва половина екрана червона, права синя
     let px = (0..9).flat_map(|_| (0..16).map(|x| if x < 8 { [255, 0, 0] } else { [0, 0, 255] })).collect();
     let frame = Arc::new(Frame { w: 16, h: 9, px });
-    ok(&mut e, Command::SetScreen(ScreenSync { on: true, rect: Some([20, 0, 32, 18]), ..Default::default() }));
+    let skipped = add(&mut e, "RGB (3 кан.)", 30);
+    ok(&mut e, hex(&[skipped.as_str()], "#00ff00"));
+    let screen = ScreenSync { on: true, rect: Some([20, 0, 32, 18]), skip: vec![skipped], ..Default::default() };
+    ok(&mut e, Command::SetScreen(screen));
     ok(&mut e, Command::ScreenFrame(frame.clone()));
     assert!(e.screen_frame().is_some());
     let u = e.render(0.1);
     assert_eq!(&u[0..3], &[255, 0, 0], "ліворуч — червоне, хоч прилад був вимкнений");
     assert_eq!(&u[9..13], &[255, 0, 0, 255], "праворуч — синє з повним диммером");
     assert_eq!(&u[19..22], &[0, 0, 255], "нерозставлений — зі свого місця по краю (правий нижній кут)");
+    assert_eq!(&u[29..32], &[0, 255, 0], "вимкнений для екрана — світить як було");
     // нерухома картинка: нових кадрів немає, а світло тримається
     assert_eq!(&e.render(60.0)[0..3], &[255, 0, 0]);
     // вимкнено — світло звичайне; після ввімкнення старий кадр не світить, поки не прийде новий

@@ -1699,14 +1699,24 @@ impl Engine {
         };
         let k = ease(dt);
         let spots: Vec<_> = (self.show.fixtures.iter())
+            .filter(|fx| !self.screen.skip.contains(&fx.id))
             .filter_map(|fx| {
                 let ch = self.show.profiles.get(&fx.profile).filter(|c| !c.is_empty())?;
-                Some((fx.id.as_str(), fx.pos, segment_count(ch)))
+                let tiles = fx.pos.into_iter().chain(fx.copies.iter().copied()).collect();
+                Some((fx.id.as_str(), tiles, segment_count(ch)))
             })
             .collect();
         let mut out = IndexMap::new();
         for (id, pts) in layout(&spots, self.screen.rect) {
-            let target: Vec<[f64; 3]> = pts.iter().map(|&uv| sample_at(&frame, uv)).collect();
+            // кілька плиток одного приладу — середній колір їхніх країв
+            let avg = |uvs: &Vec<[f64; 2]>| {
+                let sum = uvs
+                    .iter()
+                    .map(|&uv| sample_at(&frame, uv))
+                    .fold([0.0; 3], |a, c| [a[0] + c[0], a[1] + c[1], a[2] + c[2]]);
+                sum.map(|v| v / uvs.len().max(1) as f64)
+            };
+            let target: Vec<[f64; 3]> = pts.iter().map(avg).collect();
             let cur = self.screen_cur.entry(id.clone()).or_default();
             if cur.len() != target.len() {
                 // щойно увімкнули чи змінили прилад — одразу потрібний колір, без наростання з темряви

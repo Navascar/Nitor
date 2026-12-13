@@ -618,11 +618,17 @@ impl App {
                     self.col_anim = None;
                 }
             }
+            // План — на все вікно під шапкою: прилади з екраном мають де розміститися
+            let plan = self.v.prefs.plan;
+            if plan {
+                rects = [Rect::NOTHING; 3];
+                rects[order.iter().position(|o| *o == "fixtures").unwrap_or(0)] = top;
+            }
             self.col_rects = order.iter().copied().zip(rects).collect();
             let at = |id: &str| rects[order.iter().position(|o| *o == id).unwrap_or(0)];
             let (c1, c2, c3) = (at("fixtures"), at("color"), at("side"));
             let p = ui.painter();
-            for r in rects {
+            for r in rects.iter().filter(|r| r.is_positive()) {
                 if r.left() > top.left() + 1.0 {
                     p.vline(r.left(), r.y_range(), Stroke::new(1.0_f32, LINE));
                 }
@@ -642,9 +648,12 @@ impl App {
             let z3 = zone(ui, c3, "side");
 
             let tiles = self.column(ui, c1, "fixtures", |app, ui| app.fixtures_panel(ui));
-            self.column(ui, c2, "color", |app, ui| app.color_panel(ui));
-            let scenes_rect = self.column(ui, c3, "side", |app, ui| app.side_panel(ui));
-            if self.layout_edit && !self.v.operator {
+            let mut scenes_rect = Rect::NOTHING;
+            if !plan {
+                self.column(ui, c2, "color", |app, ui| app.color_panel(ui));
+                scenes_rect = self.column(ui, c3, "side", |app, ui| app.side_panel(ui));
+            }
+            if self.layout_edit && !self.v.operator && !plan {
                 self.layout_overlay(ui, &order, &rects, &widths, wide);
             }
             // рамка — лише там, де стоять прилади (і порожнє місце під ними), а не на заголовку й кнопках
@@ -1402,8 +1411,14 @@ impl App {
         let shift = ui.input(|i| i.modifiers.shift);
         let mut seg_clicked = false;
         let mut lamp_bottom;
+        // на плані, поки працює «Колір з екрана», — перемикач участі приладу в правому верхньому куті
+        let scr_btn = (drag && self.v.screen.on).then(|| {
+            let top = if n > 0 { inner.top() + S2 + 6.0 } else { rect.top() + S1 };
+            Rect::from_min_size(pos2(inner.right() - 20.0, top), vec2(20.0, 20.0))
+        });
         if n > 0 {
-            let bar = Rect::from_min_size(pos2(inner.left(), inner.top() + S2), vec2(inner.width(), 32.0));
+            let bw = inner.width() - scr_btn.map_or(0.0, |r| r.width() + S1);
+            let bar = Rect::from_min_size(pos2(inner.left(), inner.top() + S2), vec2(bw, 32.0));
             p.rect_filled(bar, radius(R_SM), INK);
             let cells = bar.shrink(3.0);
             let cw = (cells.width() - 3.0 * (n as f32 - 1.0)) / n as f32;
@@ -1494,6 +1509,26 @@ impl App {
         if !badge.is_empty() {
             let label = format!("●  {badge}");
             text(&label, font(FS_SM), second, &mut lamp_bottom);
+        }
+        if let Some(r) = scr_btn {
+            let on = !self.v.screen.skip.contains(&f.id);
+            let tip = if on {
+                "Бере колір з екрана. Клацніть, щоб світив як звичайно"
+            } else {
+                "Не бере колір з екрана. Клацніть, щоб брав"
+            };
+            let b = ui.interact(r, Id::new(("scr-on", &f.id, copy)), Sense::click()).on_hover_text(tip);
+            b.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, "Колір з екрана"));
+            if b.hovered() {
+                p.rect_filled(r, radius(R_SM), LINE_STRONG);
+            }
+            widgets::focus_ring(ui, &b, r, R_SM);
+            let (icon, col) = if on { ("monitor", TEXT) } else { ("monitorOff", MUTED) };
+            nitor_ui::icons::image(icon, 14.0, col).paint_at(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)));
+            if b.clicked() {
+                self.act(ui.ctx(), Act::ScreenSkip(vec![f.id.clone()], on));
+                return resp;
+            }
         }
         if seg_clicked {
             return resp;
@@ -2913,34 +2948,60 @@ fn around(r: [i16; 4], tile: [i16; 2], k: usize, n: usize, sides: bool) -> [i16;
     [p[0].round() as i16, p[1].round() as i16]
 }
 
-/// Символічний екран: темна рамка, по краях — кольори картинки (`frame`), посередині — назва монітора.
+/// Символічний екран: темне тло, усередині по краю — заокруглена смуга кольорів картинки (`frame`),
+/// посередині — назва монітора.
 pub fn paint_screen(p: &egui::Painter, rect: Rect, frame: Option<&nitor_core::screen::Frame>, name: &str) {
     use nitor_core::screen::sample_at;
-    // смуга кольорів навколо рамки: по 16 шматків по ширині й 9 по висоті, як 16:9
+    p.rect(rect, radius(R_LG), INK, Stroke::new(1.0_f32, LINE_STRONG), StrokeKind::Inside);
+    // середня лінія смуги — заокруглений прямокутник усередині екрана
     let band = S2;
-    let edge = |a: Pos2, b: Pos2, n: usize, uv: &dyn Fn(f32) -> [f64; 2], out: egui::Vec2| {
-        for k in 0..n {
-            let t0 = k as f32 / n as f32;
-            let t1 = (k + 1) as f32 / n as f32;
-            let col = match frame {
-                Some(f) => {
-                    let c = sample_at(f, uv((t0 + t1) / 2.0));
-                    Color32::from_rgb(c[0] as u8, c[1] as u8, c[2] as u8)
-                }
-                None => LINE,
-            };
-            let (q0, q1) = (a + (b - a) * t0, a + (b - a) * t1);
-            p.rect_filled(Rect::from_two_pos(q0 + out * S1, q1 + out * (S1 + band)), 0.0, col);
+    let line = rect.shrink(S1 + band / 2.0);
+    let rad = (R_LG as f32 - S1 - band / 2.0).max(band / 2.0);
+    let mut pts: Vec<(Pos2, egui::Vec2)> = vec![];
+    let step = 4.0;
+    let corners = [
+        (pos2(line.right() - rad, line.top() + rad), -90.0_f32),
+        (pos2(line.right() - rad, line.bottom() - rad), 0.0),
+        (pos2(line.left() + rad, line.bottom() - rad), 90.0),
+        (pos2(line.left() + rad, line.top() + rad), 180.0),
+    ];
+    for (k, (c, a0)) in corners.iter().enumerate() {
+        // пряма сторона до кута, потім дуга кута
+        let prev = corners[(k + 3) % 4];
+        let n0 = vec2(a0.to_radians().cos(), a0.to_radians().sin());
+        let from = prev.0 + n0 * rad;
+        let to = *c + n0 * rad;
+        let len = (to - from).length();
+        let n = (len / step).ceil().max(1.0) as usize;
+        pts.extend((0..n).map(|i| (from + (to - from) * (i as f32 / n as f32), n0)));
+        for i in 0..6 {
+            let a = (a0 + 90.0 * i as f32 / 6.0).to_radians();
+            let nv = vec2(a.cos(), a.sin());
+            pts.push((*c + nv * rad, nv));
         }
-    };
-    let r = rect;
-    edge(r.left_top(), r.right_top(), 16, &|t| [t as f64, 0.0], vec2(0.0, -1.0));
-    edge(r.left_bottom(), r.right_bottom(), 16, &|t| [t as f64, 1.0], vec2(0.0, 1.0));
-    edge(r.left_top(), r.left_bottom(), 9, &|t| [0.0, t as f64], vec2(-1.0, 0.0));
-    edge(r.right_top(), r.right_bottom(), 9, &|t| [1.0, t as f64], vec2(1.0, 0.0));
-    p.rect(r, radius(R_SM), INK, Stroke::new(2.0_f32, LINE_STRONG), StrokeKind::Inside);
+    }
+    let mut mesh = egui::Mesh::default();
+    for (c, nv) in &pts {
+        let col = match frame {
+            Some(f) => {
+                let uv = [((c.x - rect.left()) / rect.width()) as f64, ((c.y - rect.top()) / rect.height()) as f64];
+                let v = sample_at(f, uv);
+                Color32::from_rgb(v[0] as u8, v[1] as u8, v[2] as u8)
+            }
+            None => LINE,
+        };
+        mesh.colored_vertex(*c + *nv * (band / 2.0), col);
+        mesh.colored_vertex(*c - *nv * (band / 2.0), col);
+    }
+    let n = pts.len() as u32;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        mesh.add_triangle(2 * i, 2 * i + 1, 2 * j);
+        mesh.add_triangle(2 * i + 1, 2 * j + 1, 2 * j);
+    }
+    p.add(egui::Shape::mesh(mesh));
     if !name.is_empty() {
-        p.text(r.center(), Align2::CENTER_CENTER, name, font(FS_SM), MUTED);
+        p.text(rect.center(), Align2::CENTER_CENTER, name, font(FS_SM), MUTED);
     }
 }
 

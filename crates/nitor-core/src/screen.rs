@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub const FRAME_W: usize = 48;
 pub const FRAME_H: usize = 27;
 /// Розмір екрана, який додають на План, у клітинках плану (16:9).
-pub const RECT_SIZE: [i16; 2] = [32, 18];
+pub const RECT_SIZE: [i16; 2] = [40, 22];
 /// Приблизний розмір плитки приладу на плані в клітинках (плитка ~116 px з проміжком, клітинка 12 px).
 // shortcut: справжня ширина плитки залежить від ширини вікна; для напрямку від екрана цього досить —
 // якщо прилади біля самого екрана беруть «не той» край, передавати рушію справжні розміри плиток
@@ -41,6 +41,9 @@ pub struct ScreenSync {
     /// Екран на Плані: x, y, ширина, висота в клітинках; `None` — не додано (тоді екран — посередині приладів).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rect: Option<[i16; 4]>,
+    /// Прилади, що не беруть колір з екрана (світять як звичайно), — id.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
 }
 
 impl ScreenSync {
@@ -118,19 +121,21 @@ fn toward(d: [f64; 2], hw: f64, hh: f64) -> [f64; 2] {
     [0.5 + d[0] / (2.0 * hw * s), 0.5 + d[1] / (2.0 * hh * s)]
 }
 
-/// Прилад для розкладу кольорів: id, місце на плані (лівий верхній кут, клітинки), кількість сегментів.
-pub type Spot<'a> = (&'a str, Option<[i16; 2]>, usize);
+/// Прилад для розкладу кольорів: id, плитки на плані (лівий верхній кут, клітинки; порожньо — не розставлений),
+/// кількість сегментів.
+pub type Spot<'a> = (&'a str, Vec<[i16; 2]>, usize);
 
-/// Звідки кожен сегмент кожного приладу бере колір: точка краю екрана (0..1).
+/// Звідки кожен сегмент кожного приладу бере колір: точки краю екрана (0..1), по одній на плитку приладу —
+/// кілька плиток (дублі на плані, ті самі канали) світять середнім кольором.
 /// Розставлені на плані прилади — у своєму напрямку від центру екрана (доданого на План, інакше — середини приладів);
 /// нерозставлені — рівномірно по периметру за годинниковою стрілкою, у порядку списку.
-pub fn layout(fx: &[Spot], rect: Option<[i16; 4]>) -> IndexMap<String, Vec<[f64; 2]>> {
+pub fn layout(fx: &[Spot], rect: Option<[i16; 4]>) -> IndexMap<String, Vec<Vec<[f64; 2]>>> {
     let centre = |p: [i16; 2], k: usize, n: usize| {
         // сегменти панелі — уздовж плитки
         let w = tile_w(n);
         [p[0] as f64 + w * (k as f64 + 0.5) / n as f64, p[1] as f64 + TILE[1] / 2.0]
     };
-    let placed: Vec<[f64; 2]> = fx.iter().filter_map(|f| f.1).map(|p| centre(p, 0, 1)).collect();
+    let placed: Vec<[f64; 2]> = fx.iter().flat_map(|f| f.1.iter()).map(|&p| centre(p, 0, 1)).collect();
     let (c, hw, hh) = match rect {
         Some([x, y, w, h]) => {
             ([x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0], (w.max(1) as f64) / 2.0, (h.max(1) as f64) / 2.0)
@@ -142,17 +147,21 @@ pub fn layout(fx: &[Spot], rect: Option<[i16; 4]>) -> IndexMap<String, Vec<[f64;
             ([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0], 16.0, 9.0)
         }
     };
-    let free = fx.iter().filter(|f| f.1.is_none()).count();
+    let free = fx.iter().filter(|f| f.1.is_empty()).count();
     let mut j = 0;
     let mut out = IndexMap::new();
-    for &(id, pos, n) in fx {
-        let n = n.max(1);
-        let pts = match pos {
-            Some(p) => (0..n).map(|k| centre(p, k, n)).map(|q| toward([q[0] - c[0], q[1] - c[1]], hw, hh)).collect(),
-            None => {
-                j += 1;
-                (0..n).map(|k| perimeter((j as f64 - 1.0 + (k as f64 + 0.5) / n as f64) / free as f64)).collect()
-            }
+    for (id, tiles, n) in fx {
+        let n = (*n).max(1);
+        let pts = if tiles.is_empty() {
+            j += 1;
+            (0..n).map(|k| vec![perimeter((j as f64 - 1.0 + (k as f64 + 0.5) / n as f64) / free as f64)]).collect()
+        } else {
+            (0..n)
+                .map(|k| {
+                    let q = tiles.iter().map(|&p| centre(p, k, n));
+                    q.map(|q| toward([q[0] - c[0], q[1] - c[1]], hw, hh)).collect()
+                })
+                .collect()
         };
         out.insert(id.to_string(), pts);
     }
@@ -230,27 +239,36 @@ mod tests {
     fn fixtures_take_the_nearest_edge() {
         // екран 32×18 у клітинках 20..52 × 10..28; прилади ліворуч, праворуч, над ним і в кутку
         let rect = Some([20, 10, 32, 18]);
-        let fx = [("l", Some([0, 15]), 1), ("r", Some([60, 15]), 1), ("t", Some([30, 0]), 1), ("c", Some([0, 0]), 1)];
+        let fx = [
+            ("l", vec![[0, 15]], 1),
+            ("r", vec![[60, 15]], 1),
+            ("t", vec![[30, 0]], 1),
+            ("c", vec![[0, 0]], 1),
+            ("two", vec![[0, 15], [60, 15]], 1),
+        ];
         let m = layout(&fx, rect);
-        assert!(m["l"][0][0] == 0.0 && (m["l"][0][1] - 0.5).abs() < 0.2, "{:?}", m["l"]);
-        assert!(m["r"][0][0] == 1.0, "{:?}", m["r"]);
-        assert!(m["t"][0][1] == 0.0, "{:?}", m["t"]);
-        assert!(m["c"][0][0] < 0.2 && m["c"][0][1] < 0.2, "кут — біля кута: {:?}", m["c"]);
+        let at = |id: &str| m[id][0][0];
+        assert!(at("l")[0] == 0.0 && (at("l")[1] - 0.5).abs() < 0.2, "{:?}", m["l"]);
+        assert!(at("r")[0] == 1.0, "{:?}", m["r"]);
+        assert!(at("t")[1] == 0.0, "{:?}", m["t"]);
+        assert!(at("c")[0] < 0.2 && at("c")[1] < 0.2, "кут — біля кута: {:?}", m["c"]);
+        // дубль плитки — ще одна точка для того самого сегмента
+        assert!(m["two"][0].len() == 2 && m["two"][0][0][0] == 0.0 && m["two"][0][1][0] == 1.0);
         // панель з трьох сегментів над екраном: зліва направо
-        let bar = layout(&[("b", Some([24, 0]), 3)], rect);
-        assert!(bar["b"][0][0] < bar["b"][1][0] && bar["b"][1][0] < bar["b"][2][0]);
+        let bar = layout(&[("b", vec![[24, 0]], 3)], rect);
+        assert!(bar["b"][0][0][0] < bar["b"][1][0][0] && bar["b"][1][0][0] < bar["b"][2][0][0]);
     }
 
     #[test]
     fn unplaced_go_around_and_centre_is_middle() {
         // нерозставлені — за годинниковою стрілкою: згори, праворуч, знизу, ліворуч
-        let fx = [("a", None, 1), ("b", None, 1), ("c", None, 1), ("d", None, 1)];
+        let fx = [("a", vec![], 1), ("b", vec![], 1), ("c", vec![], 1), ("d", vec![], 1)];
         let m = layout(&fx, None);
-        assert!(close(m["a"][0], [0.5, 0.0]) && close(m["b"][0], [1.0, 0.5]));
-        assert!(close(m["c"][0], [0.5, 1.0]) && close(m["d"][0], [0.0, 0.5]));
+        assert!(close(m["a"][0][0], [0.5, 0.0]) && close(m["b"][0][0], [1.0, 0.5]));
+        assert!(close(m["c"][0][0], [0.5, 1.0]) && close(m["d"][0][0], [0.0, 0.5]));
         // без доданого екрана центр — посередині розставлених приладів
-        let m = layout(&[("l", Some([0, 0]), 1), ("r", Some([40, 0]), 1)], None);
-        assert_eq!((m["l"][0][0], m["r"][0][0]), (0.0, 1.0));
+        let m = layout(&[("l", vec![[0, 0]], 1), ("r", vec![[40, 0]], 1)], None);
+        assert_eq!((m["l"][0][0][0], m["r"][0][0][0]), (0.0, 1.0));
         assert!(close(perimeter(0.0), [0.0, 0.0]) && close(perimeter(0.875), [0.0, 0.5]));
         assert_eq!(ease(0.0), 0.0);
         let s: ScreenSync = serde_json::from_str(r#"{"on":true,"zones":{"a":"left"},"pace":"fast"}"#).unwrap();

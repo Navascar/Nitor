@@ -160,6 +160,8 @@ pub enum Act {
     SelectSameProfile(String),
     OpenProps(String),
     Duplicate(String),
+    /// «Колір з екрана»: прилади (id) не беруть (`true`) чи знову беруть колір з екрана
+    ScreenSkip(Vec<String>, bool),
     DeleteFixtures {
         ids: Vec<String>,
         close_props: bool,
@@ -1026,6 +1028,14 @@ impl App {
             }
             Act::OpenProps(id) => self.open_props(&id),
             Act::Duplicate(id) => self.duplicate(&id),
+            Act::ScreenSkip(ids, skip) => {
+                let mut s = self.v.screen.clone();
+                s.skip.retain(|id| !ids.contains(id) && self.v.show.fixtures.iter().any(|f| &f.id == id));
+                if skip {
+                    s.skip.extend(ids);
+                }
+                self.send(Command::SetScreen(s));
+            }
             // без питання: видалення скасовується одним кроком, у повідомленні — «Повернути»
             Act::DeleteFixtures { ids, close_props } => {
                 let names: Vec<String> =
