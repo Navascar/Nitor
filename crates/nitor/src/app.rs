@@ -47,6 +47,7 @@ pub struct View {
     pub schedule: Vec<nitor_core::schedule::Event>,
     pub place: Option<nitor_core::schedule::Place>,
     pub os2l: Option<u16>,
+    pub screen: nitor_core::screen::ScreenSync,
     pub remote: Option<u16>,
 }
 
@@ -327,6 +328,10 @@ pub struct App {
     /// Правий клік був по копії плитки на плані (її номер) — для пункту «Прибрати цю копію».
     pub menu_copy: Option<usize>,
     pub audio: Option<crate::audio::Audio>,
+    /// Захоплення екрана для «Кольору з екрана» (поки режим увімкнено).
+    pub screen: Option<crate::screen::Capture>,
+    /// Назви моніторів для налаштувань (читаються, коли відкривають розділ).
+    pub monitors: Vec<String>,
     pub midi: Option<crate::midi::Midi>,
     pub midi_error: String,
     /// Дія, якій чекаємо повідомлення MIDI (режим «Навчити»).
@@ -416,6 +421,8 @@ impl App {
             plan_drag: None,
             menu_copy: None,
             audio: None,
+            screen: None,
+            monitors: vec![],
             midi: None,
             midi_error: String::new(),
             midi_learn: None,
@@ -777,6 +784,14 @@ impl App {
         let want = (e.kind != EffectKind::None && e.beat && self.v.audio != AudioSource::Off).then_some(self.v.audio);
         if self.audio.as_ref().map(|a| a.source) != want {
             self.audio = want.map(|s| crate::audio::Audio::start(self.core.clone(), s));
+        }
+    }
+
+    /// «Колір з екрана»: захоплення працює, поки режим увімкнено; інший монітор — перезапуск.
+    pub fn screen_tick(&mut self) {
+        let want = self.v.screen.on.then_some(self.v.screen.monitor);
+        if self.screen.as_ref().map(|c| c.monitor) != want {
+            self.screen = want.map(|m| crate::screen::Capture::start(self.core.clone(), m));
         }
     }
 
@@ -1396,6 +1411,7 @@ pub fn snapshot(core: &Core) -> View {
         schedule: e.schedule.clone(),
         place: e.place.clone(),
         os2l: e.os2l,
+        screen: e.screen.clone(),
         remote: e.remote,
     }
 }

@@ -1018,3 +1018,37 @@ fn scene_file_rejects_address_past_dmx() {
     }
     assert!(e.show.fixtures.is_empty());
 }
+
+#[test]
+fn screen_colors_drive_fixtures() {
+    use nitor_core::screen::{Frame, ScreenSync, Zone};
+    use std::sync::Arc;
+    let mut e = Engine::new();
+    let left = add(&mut e, "RGB (3 кан.)", 1);
+    let right = add(&mut e, "Dim+RGB (4 кан.)", 10);
+    let off = add(&mut e, "RGB (3 кан.)", 20);
+    ok(&mut e, hex(&[off.as_str()], "#00ff00"));
+    // ліва половина екрана червона, права синя
+    let px = (0..9).flat_map(|_| (0..16).map(|x| if x < 8 { [255, 0, 0] } else { [0, 0, 255] })).collect();
+    let frame = Arc::new(Frame { w: 16, h: 9, px });
+    let zones =
+        [(left.clone(), Zone::Left), (right.clone(), Zone::Right), (off.clone(), Zone::Off)].into_iter().collect();
+    ok(&mut e, Command::SetScreen(ScreenSync { on: true, zones, ..Default::default() }));
+    ok(&mut e, Command::ScreenFrame(frame.clone()));
+    let u = e.render(0.1);
+    assert_eq!(&u[0..3], &[255, 0, 0], "ліворуч — червоне, хоч прилад був вимкнений");
+    assert_eq!(&u[9..13], &[255, 0, 0, 255], "праворуч — синє з повним диммером");
+    assert_eq!(&u[19..22], &[0, 255, 0], "«Не брати» — світить як було");
+    // нерухома картинка: нових кадрів немає, а світло тримається
+    assert_eq!(&e.render(60.0)[0..3], &[255, 0, 0]);
+    // вимкнено — світло звичайне; після ввімкнення старий кадр не світить, поки не прийде новий
+    let off_now = ScreenSync { on: false, ..e.screen.clone() };
+    ok(&mut e, Command::SetScreen(off_now));
+    assert_eq!(&e.render(60.1)[0..3], &[0, 0, 0]);
+    let on_again = ScreenSync { on: true, ..e.screen.clone() };
+    ok(&mut e, Command::SetScreen(on_again));
+    assert_eq!(&e.render(60.2)[0..3], &[0, 0, 0]);
+    ok(&mut e, Command::ScreenFrame(frame));
+    assert_eq!(&e.render(60.3)[0..3], &[255, 0, 0]);
+    assert_eq!(e.to_config().screen.zone(&right), Zone::Right);
+}

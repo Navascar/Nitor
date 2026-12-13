@@ -24,6 +24,7 @@ pub enum Tab {
     Keys,
     Midi,
     Os2l,
+    Screen,
     Remote,
     Schedule,
     About,
@@ -115,6 +116,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Keys => "keyboard",
         Tab::Midi => "music",
         Tab::Os2l => "disc",
+        Tab::Screen => "monitor",
         Tab::Remote => "phone",
         Tab::Schedule => "clock",
         Tab::About => "info",
@@ -125,7 +127,7 @@ fn tab_icon(tab: Tab) -> &'static str {
 const SIDE_W: f32 = 240.0;
 
 /// Вкладки налаштувань: назва, пояснення для новачка (знак питання біля назви) і слова для пошуку.
-const TABS: [(Tab, &str, &str, &str); 12] = [
+const TABS: [(Tab, &str, &str, &str); 13] = [
     (
         Tab::General,
         "Загальні",
@@ -173,6 +175,12 @@ const TABS: [(Tab, &str, &str, &str); 12] = [
         "VirtualDJ",
         "Зв'язок з VirtualDJ: діджей-програма передає Nitor удари музики для ефектів «у такт музиці» і може вмикати сцени своїми кнопками.",
         "os2l dj музика такт темп bpm",
+    ),
+    (
+        Tab::Screen,
+        "Колір з екрана",
+        "Прилади світять кольорами картинки на моніторі, як підсвічування телевізора: фільм, гра чи відео продовжуються на стінах кімнати. Кожен прилад бере колір зі свого краю екрана.",
+        "монітор телевізор екран підсвічування ambilight фільм гра відео кольори синхронізація",
     ),
     (
         Tab::Remote,
@@ -760,6 +768,7 @@ impl App {
                                             self.os2l_block(ui);
                                         }
                                         Tab::Schedule => self.tab_schedule(ui),
+                                        Tab::Screen => self.tab_screen(ui),
                                         Tab::Remote => close |= self.tab_remote(ui),
                                         Tab::General => self.tab_general(ui),
                                         Tab::Access => self.tab_access(ui),
@@ -1359,6 +1368,60 @@ impl App {
     }
 
     /// `true` — закрити налаштування (поверх відкривається ввімкнення режиму оператора з PIN).
+    fn tab_screen(&mut self, ui: &mut Ui) {
+        use nitor_core::screen::{Pace, Zone};
+        let mut s = self.v.screen.clone();
+        let mut changed = widgets::switch(ui, &mut s.on, "Колір з екрана").changed();
+        let err = self.screen.as_ref().map(|c| c.error.lock().unwrap().clone()).unwrap_or_default();
+        if !err.is_empty() {
+            ui.label(widgets::muted(cap(&err)));
+        } else if self.screen.as_ref().is_some_and(|c| c.finished()) {
+            ui.label(widgets::muted("Захоплення екрана зупинилося. Вимкніть і ввімкніть режим знову."));
+        }
+        ui.add_space(S4);
+        if self.monitors.is_empty() {
+            self.monitors = crate::screen::monitors();
+        }
+        if self.monitors.len() > 1 {
+            widgets::field_label(ui, "Монітор");
+            let mut opts = vec![(None, "Основний".to_string())];
+            opts.extend(self.monitors.iter().enumerate().map(|(i, n)| (Some(i + 1), format!("{} — {n}", i + 1))));
+            changed |= widgets::select(ui, "screen-monitor", &mut s.monitor, &opts, 320.0);
+            ui.add_space(S4);
+        }
+        widgets::field_label(ui, "Як швидко світло встигає за картинкою");
+        let pace = [(Pace::Smooth, "Плавно — кіно"), (Pace::Normal, "Звичайно"), (Pace::Fast, "Швидко — ігри")];
+        changed |= widgets::segmented(ui, Id::new("screen-pace"), &mut s.pace, &pace, None);
+        ui.add_space(S4);
+        widgets::field_label(ui, "Звідки прилад бере колір");
+        ui.label(widgets::muted(
+            "Вибирайте той край екрана, біля якого стоїть прилад. Піксельні панелі діляться вздовж краю.",
+        ));
+        ui.add_space(S2);
+        if self.v.show.fixtures.is_empty() {
+            ui.label(widgets::muted("Прилади ще не додано."));
+        }
+        let zones: Vec<(Zone, String)> = Zone::ALL.iter().map(|z| (*z, z.label().to_string())).collect();
+        for fx in &self.v.show.fixtures {
+            ui.horizontal(|ui| {
+                let mut z = s.zone(&fx.id);
+                if widgets::select(ui, ("screen-zone", &fx.id), &mut z, &zones, 180.0) {
+                    s.zones.insert(fx.id.clone(), z);
+                    changed = true;
+                }
+                ui.add_space(S2);
+                let name =
+                    if fx.name.trim().is_empty() { format!("Прилад {}", fx.address) } else { fx.name.clone() };
+                ui.label(RichText::new(name).size(FS_MD));
+            });
+        }
+        if changed {
+            // зони видалених приладів не тягнемо у файл; «Увесь екран» — типова, її не зберігаємо
+            s.zones.retain(|id, z| *z != Zone::Whole && self.v.show.fixtures.iter().any(|f| &f.id == id));
+            self.send(Command::SetScreen(s));
+        }
+    }
+
     fn tab_remote(&mut self, ui: &mut Ui) -> bool {
         if !self.v.has_pin {
             let go = widgets::alert(

@@ -527,6 +527,10 @@ pub enum Command {
     /// Новий PIN режиму оператора; порожній — без PIN.
     SetPin(String),
     SetPrefs(Prefs),
+    /// «Колір з екрана»: увімкнено, монітор, швидкість, зони приладів.
+    SetScreen(crate::screen::ScreenSync),
+    /// Новий зменшений кадр екрана від захоплення (до 30 разів на секунду).
+    ScreenFrame(std::sync::Arc<crate::screen::Frame>),
 }
 
 impl Command {
@@ -572,6 +576,8 @@ impl Command {
             Command::Operator { .. } => "operator",
             Command::SetPin(_) => "set_pin",
             Command::SetPrefs(_) => "set_prefs",
+            Command::SetScreen(_) => "set_screen",
+            Command::ScreenFrame(_) => "screen_frame",
         }
     }
 
@@ -596,6 +602,8 @@ impl Command {
                 | Command::SetRemote(_)
                 | Command::Operator { .. }
                 | Command::SetPin(_)
+                | Command::SetScreen(_)
+                | Command::ScreenFrame(_)
         )
     }
 
@@ -709,6 +717,13 @@ pub struct Engine {
     pub os2l: Option<u16>,
     /// Порт пульта з телефона; `None` — вимкнено. Зберігається.
     pub remote: Option<u16>,
+    /// «Колір з екрана». Зберігається.
+    pub screen: crate::screen::ScreenSync,
+    /// Останній кадр екрана. Не зберігається.
+    screen_frame: Option<std::sync::Arc<crate::screen::Frame>>,
+    /// Згладжені кольори сегментів приладів (sRGB) і час попереднього кадру рендеру.
+    screen_cur: IndexMap<String, Vec<[f64; 3]>>,
+    screen_t: f64,
     /// Режим оператора: лише сцени, кольори, групи й майстер. Зберігається.
     pub operator: bool,
     /// PIN виходу з режиму оператора: `сіль:sha256`; `None` — без PIN.
@@ -787,6 +802,10 @@ impl Engine {
             place: None,
             os2l: None,
             remote: None,
+            screen: Default::default(),
+            screen_frame: None,
+            screen_cur: IndexMap::new(),
+            screen_t: 0.0,
             operator: false,
             pin: None,
             hotkeys: IndexMap::new(),
@@ -952,8 +971,14 @@ impl Engine {
         }
         let no_undo = cmd.no_undo();
         // удари, «Спалах» і тест каналів не зберігаються — файл налаштувань не переписуємо
-        let persist =
-            !matches!(cmd, Command::Beat(_) | Command::Flash(_) | Command::RawSet { .. } | Command::RawClear(_));
+        let persist = !matches!(
+            cmd,
+            Command::Beat(_)
+                | Command::Flash(_)
+                | Command::RawSet { .. }
+                | Command::RawClear(_)
+                | Command::ScreenFrame(_)
+        );
         let prev = self.show.effect.clone();
         let recalled = match &cmd {
             Command::RecallScene { name, .. } => Some(name.clone()),
@@ -1158,6 +1183,14 @@ impl Engine {
             Command::SetPlace(p) => self.place = crate::schedule::check_place(p)?,
             Command::SetOs2l(p) => self.os2l = p,
             Command::SetRemote(p) => self.remote = p,
+            Command::SetScreen(s) => {
+                // вимкнули — старий кадр не повинен засвітити прилади під час наступного ввімкнення
+                if !s.on {
+                    self.screen_frame = None;
+                }
+                self.screen = s;
+            }
+            Command::ScreenFrame(f) => self.screen_frame = Some(f),
             Command::SetGroups(groups) => self.show.groups = self.check_groups(groups)?,
             Command::Operator { on, pin } => {
                 if !on && !self.pin_ok(&pin) {
@@ -1647,6 +1680,43 @@ impl Engine {
     }
 
     /// Рендер кадру в момент `now`: кросфейд, ефекти, строб, блекаут, ручні канали.
+    /// «Колір з екрана»: згладжені кольори сегментів кожного приладу зі свіжого кадру; порожньо — вимкнено чи кадрів немає.
+    fn screen_colors(&mut self, now: f64) -> IndexMap<String, Vec<Color>> {
+        use crate::screen::{Zone, ease, sample};
+        let dt = now - self.screen_t;
+        self.screen_t = now;
+        let frame = match &self.screen_frame {
+            // нерухома картинка кадрів не дає — світимо за останнім, поки режим увімкнено
+            Some(f) if self.screen.on => f.clone(),
+            _ => {
+                self.screen_cur.clear();
+                return IndexMap::new();
+            }
+        };
+        let k = ease(self.screen.pace, dt);
+        let mut out = IndexMap::new();
+        for fx in &self.show.fixtures {
+            let zone = self.screen.zone(&fx.id);
+            let Some(ch) = self.show.profiles.get(&fx.profile).filter(|c| !c.is_empty() && zone != Zone::Off) else {
+                continue;
+            };
+            let n = segment_count(ch);
+            let target: Vec<[f64; 3]> = (0..n).map(|i| sample(&frame, zone, i, n)).collect();
+            let cur = self.screen_cur.entry(fx.id.clone()).or_default();
+            if cur.len() != n {
+                // щойно увімкнули чи змінили прилад — одразу потрібний колір, без наростання з темряви
+                *cur = target.clone();
+            }
+            for (c, t) in cur.iter_mut().zip(&target) {
+                for j in 0..3 {
+                    c[j] += (t[j] - c[j]) * k;
+                }
+            }
+            out.insert(fx.id.clone(), cur.iter().map(|c| Color::rgb(c[0], c[1], c[2])).collect());
+        }
+        out
+    }
+
     pub fn render(&mut self, now: f64) -> [u8; DMX_CHANNELS] {
         if let Some(fade) = self.fade.take() {
             let k = ((now - fade.start) / fade.dur).min(1.0);
@@ -1655,6 +1725,7 @@ impl Engine {
                 self.fade = Some(fade);
             }
         }
+        let screen = self.screen_colors(now);
         let mut uni = [0u8; DMX_CHANNELS];
         let mut live = Live::new();
         // «у такт музиці»: цикл ефекту відлічується від останнього удару зі швидкістю за темпом
@@ -1702,6 +1773,16 @@ impl Engine {
             // «Спалах» перекриває стан приладу, ефект і майстер (але не Blackout)
             let over = self.flash.get(&fx.id);
             let fx = over.unwrap_or(fx);
+            // «Колір з екрана» перекриває стан приладу й ефект (але не «Спалах»): повний диммер, без програми й строба
+            let scr = screen.get(&fx.id).filter(|_| over.is_none());
+            let lit;
+            let fx = match scr {
+                Some(_) => {
+                    lit = Fixture { dimmer: 255, strobe: 0, preset: None, ..fx.clone() };
+                    &lit
+                }
+                None => fx,
+            };
             // «Спалах» з частотою мерехтить: половину періоду світить, половину — темно
             let flash_on =
                 self.prefs.flash_rate <= 0.0 || ((now - self.flash_t0) * self.prefs.flash_rate).fract() < 0.5;
@@ -1732,6 +1813,9 @@ impl Engine {
             let colors: Vec<Color> = (0..n_seg)
                 .map(|k| {
                     let c = fx.seg_color(k);
+                    if let Some(s) = scr {
+                        return s.get(k).copied().unwrap_or(c);
+                    }
                     match pixel.get(&(fx.id.as_str(), k)) {
                         Some(&p) if over.is_none() => {
                             let c = effect_color(eff, p, count, t, unfold, c);

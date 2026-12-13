@@ -18,6 +18,7 @@ mod midi;
 mod os2l;
 mod paths;
 mod remote;
+mod screen;
 mod splash;
 
 mod ui_main;
@@ -249,6 +250,7 @@ impl eframe::App for App {
         }
         self.flash_release(ctx);
         self.audio_tick();
+        self.screen_tick();
         self.midi_tick(ctx);
         self.os2l_tick();
         self.remote_tick();
@@ -477,6 +479,7 @@ impl App {
                         "midi" => self.open_settings(Some(dialogs::Tab::Midi)),
                         "vdj" => self.open_settings(Some(dialogs::Tab::Os2l)),
                         "remote" => self.open_settings(Some(dialogs::Tab::Remote)),
+                        "screen" => self.open_settings(Some(dialogs::Tab::Screen)),
                         "libtab" => self.open_settings(Some(dialogs::Tab::Library)),
                         "schedule" => self.open_settings(Some(dialogs::Tab::Schedule)),
                         "about" => self.open_settings(Some(dialogs::Tab::About)),

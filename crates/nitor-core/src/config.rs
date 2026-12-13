@@ -59,6 +59,8 @@ pub struct ConfigFile {
     pub os2l: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<u16>,
+    #[serde(default, skip_serializing_if = "crate::screen::ScreenSync::is_default")]
+    pub screen: crate::screen::ScreenSync,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub operator: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,6 +177,7 @@ impl Engine {
         self.place = crate::schedule::check_place(cfg.place).unwrap_or_default();
         self.os2l = cfg.os2l;
         self.remote = cfg.remote;
+        self.screen = cfg.screen;
         self.pin = cfg.pin.filter(|p| p.contains(':'));
     }
 
@@ -209,6 +212,7 @@ impl Engine {
             place: self.place.clone(),
             os2l: self.os2l,
             remote: self.remote,
+            screen: self.screen.clone(),
             pin: self.pin.clone(),
         }
     }

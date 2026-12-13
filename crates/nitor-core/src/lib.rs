@@ -16,6 +16,7 @@ pub mod outputs;
 pub mod rng;
 pub mod scene_file;
 pub mod schedule;
+pub mod screen;
 pub mod tempo;
 pub mod userdata;
 
