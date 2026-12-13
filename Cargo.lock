@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "nitor"
-version = "2.4.8"
+version = "2.5.0"
 dependencies = [
  "arboard",
  "ed25519-dalek",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "nitor-core"
-version = "2.4.8"
+version = "2.5.0"
 dependencies = [
  "flate2",
  "indexmap",
@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "nitor-library"
-version = "2.4.8"
+version = "2.5.0"
 dependencies = [
  "flate2",
  "regex",
@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "nitor-setup"
-version = "2.4.8"
+version = "2.5.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2379,7 +2379,7 @@ dependencies = [
 
 [[package]]
 name = "nitor-ui"
-version = "2.4.8"
+version = "2.5.0"
 dependencies = [
  "ab_glyph",
  "eframe",

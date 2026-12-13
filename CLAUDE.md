@@ -64,7 +64,7 @@ xvfb-run -a ./target/debug/nitor` — програма зберігає знім
 
 - Реліз створює `.github/workflows/release.yml`, щойно в `main` потрапляє нова `version` з `[workspace.package]`
   у `Cargo.toml` (текст релізу — розділ `## X.Y.Z` з `CHANGELOG.md`). До релізу додається `Nitor-Setup.exe`
-  і підписи `Nitor-Setup.exe.vsig` (Ed25519 над SHA-256 і версією — його перевіряє програма від 2.4.9) та
+  і підписи `Nitor-Setup.exe.vsig` (Ed25519 над SHA-256 і версією — його перевіряє програма від 2.5.0) та
   `Nitor-Setup.exe.sig` (лише SHA-256, для старих версій); секрет `NITOR_SIGN_KEY`, відкритий ключ —
   `assets/update-key.hex`. Дії GitHub Actions прив'язані до SHA комітів, а не тегів. Програма не запускає оновлення без дійсного підпису; без секрету реліз не виходить.
   Програми користувачів оновлюються лише на **новішу** версію.
