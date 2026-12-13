@@ -187,6 +187,15 @@ impl App {
                 ));
             }
         }
+        if self.v.prefs.plan {
+            let locked = in_sel.iter().all(|id| self.v.show.fixtures.iter().any(|f| &f.id == id && f.locked));
+            let label = if locked {
+                "Розблокувати на плані"
+            } else {
+                "Заблокувати на плані"
+            };
+            m.push(item("lock", label, Act::Cmd(Command::LockFixtures { ids: in_sel.clone(), locked: !locked })));
+        }
         if self.v.prefs.plan && self.v.screen.on {
             let ids = in_sel.clone();
             let skip = ids.iter().any(|id| !self.v.screen.skip.contains(id));

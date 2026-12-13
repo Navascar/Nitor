@@ -456,6 +456,13 @@ impl App {
                     }
                     continue;
                 }
+                // Esc на плані — назад до звичайного вигляду (сітка, колір, ефекти)
+                if self.v.prefs.plan {
+                    if calm {
+                        self.set_prefs(|p| p.plan = false);
+                    }
+                    continue;
+                }
             }
             self.run_hotkey(ctx, &action);
         }

@@ -467,6 +467,11 @@ pub enum Command {
         id: String,
         copies: Vec<[i16; 2]>,
     },
+    /// Заблокувати чи розблокувати прилади на плані.
+    LockFixtures {
+        ids: Vec<String>,
+        locked: bool,
+    },
     SaveProfile {
         name: String,
         channels: Vec<String>,
@@ -553,6 +558,7 @@ impl Command {
             Command::MoveFixture { .. } => "move_fixture",
             Command::PlaceFixture { .. } => "place_fixture",
             Command::PlaceCopies { .. } => "place_copies",
+            Command::LockFixtures { .. } => "lock_fixtures",
             Command::SaveProfile { .. } => "save_profile",
             Command::RawSet { .. } => "raw_set",
             Command::RawClear(_) => "raw_clear",
@@ -661,6 +667,7 @@ impl Command {
             "move_fixture" => "переміщення приладу",
             "place_fixture" => "переміщення на плані",
             "place_copies" => "зміну копій на плані",
+            "lock_fixtures" => "блокування на плані",
             "save_scene" => "збереження сцени",
             "recall_scene" => "виклик сцени",
             "delete_scene" => "видалення сцени",
@@ -1102,6 +1109,11 @@ impl Engine {
                 let i = self.fx_index(&id)?;
                 copies.truncate(64);
                 self.show.fixtures[i].copies = copies;
+            }
+            Command::LockFixtures { ids, locked } => {
+                for f in self.show.fixtures.iter_mut().filter(|f| ids.contains(&f.id)) {
+                    f.locked = locked;
+                }
             }
             Command::SaveProfile { name, channels, assign_to } => self.save_profile(&name, channels, assign_to)?,
             Command::RawSet { address, value } => {

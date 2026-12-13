@@ -900,6 +900,18 @@ fn plan_copies_are_undoable() {
 }
 
 #[test]
+fn plan_lock_is_undoable_and_saved_only_when_on() {
+    let mut e = Engine::new();
+    let a = add(&mut e, "RGB (3 кан.)", 1);
+    ok(&mut e, Command::LockFixtures { ids: vec![a], locked: true });
+    assert!(e.show.fixtures[0].locked);
+    assert!(serde_json::to_string(&e.show.fixtures[0]).unwrap().contains("\"locked\":true"));
+    ok(&mut e, Command::Undo);
+    assert!(!e.show.fixtures[0].locked);
+    assert!(!serde_json::to_string(&e.show.fixtures[0]).unwrap().contains("locked"));
+}
+
+#[test]
 fn scheduled_actions() {
     let mut e = Engine::new();
     let a = add(&mut e, "Dim+RGB (4 кан.)", 1);

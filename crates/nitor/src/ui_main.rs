@@ -620,7 +620,11 @@ impl App {
                 }
             }
             // План — на все вікно під шапкою: прилади з екраном мають де розміститися
-            let plan = self.v.prefs.plan;
+            // видалили всі прилади — плану немає чого показувати, повертаємось до звичайного вигляду
+            if self.v.prefs.plan && self.v.show.fixtures.is_empty() {
+                self.set_prefs(|p| p.plan = false);
+            }
+            let plan = self.v.prefs.plan && !self.v.show.fixtures.is_empty();
             if plan {
                 rects = [Rect::NOTHING; 3];
                 rects[order.iter().position(|o| *o == "fixtures").unwrap_or(0)] = top;
@@ -940,7 +944,9 @@ impl App {
             if btn("Інверсія").small().key(short_key(&h, "selectInvert")).show(ui).clicked() {
                 acts.push(Act::SelectInvert);
             }
-            if btn("Жодного").small().key(short_key(&h, "selectNone")).show(ui).clicked() {
+            // на плані Esc — вихід із плану, а не «Жодного»
+            let none_key = if self.v.prefs.plan { None } else { short_key(&h, "selectNone") };
+            if btn("Жодного").small().key(none_key).show(ui).clicked() {
                 acts.push(Act::SelectNone);
             }
             if btn("Усі").small().key(short_key(&h, "selectAll")).show(ui).clicked() {
@@ -1161,7 +1167,8 @@ impl App {
                 }
             };
             // «Додати» розставляє лише ще не розставлені прилади, «Розставити» — усі
-            let todo: Vec<usize> = (0..fixtures.len()).filter(|&i| !add || fixtures[i].pos.is_none()).collect();
+            let todo: Vec<usize> =
+                (0..fixtures.len()).filter(|&i| !fixtures[i].locked && (!add || fixtures[i].pos.is_none())).collect();
             let max_x = (w / PLAN_CELL).floor() as i16;
             // вузька панель: плитки з боків не влазять — лише над і під екраном
             let sides = rect[0] >= tile_w + 2 && rect[0] + rect[2] + tile_w + 2 <= max_x;
@@ -1173,7 +1180,7 @@ impl App {
             }
         }
         if let Some([dx, dy]) = moved {
-            for (i, f) in fixtures.iter().enumerate().filter(|(_, f)| sel.contains(&f.id)) {
+            for (i, f) in fixtures.iter().enumerate().filter(|(_, f)| sel.contains(&f.id) && !f.locked) {
                 let [x, y] = pos(f, i);
                 let max_x = ((w - sizes[i].x) / PLAN_CELL).floor().max(0.0) as i16;
                 let to = [(x + dx).clamp(0, max_x), (y + dy).max(0)];
@@ -1203,6 +1210,12 @@ impl App {
         if let Some(r) = scr {
             self.plan_screen(ui, area, r);
         }
+        // група для перетягування: вибрані незаблоковані прилади, якщо їх більше одного
+        let group: Vec<String> =
+            fixtures.iter().filter(|f| sel.contains(&f.id) && !f.locked).map(|f| f.id.clone()).collect();
+        let group = if group.len() > 1 { group } else { vec![] };
+        // ключ перетягуваної плитки («id» чи «id@копія») належить приладу з групи
+        let in_group = |k: &str| group.iter().any(|g| k.split_once('@').map_or(k, |(id, _)| id) == g);
         // плитки: сам прилад і його копії (кілька однакових приладів на одній адресі)
         let tiles: Vec<(usize, Option<usize>, [i16; 2])> = fixtures
             .iter()
@@ -1229,7 +1242,7 @@ impl App {
             };
             let mut min = pos2(area.left() + x as f32 * PLAN_CELL, area.top() + y as f32 * PLAN_CELL);
             if let Some((id, off)) = &self.plan_drag {
-                if *id == key {
+                if *id == key || (in_group(id) && group.contains(&f.id)) {
                     min += *off;
                 }
             }
@@ -1239,7 +1252,7 @@ impl App {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             // без миші: стрілки зсувають плитку у фокусі на клітинку, із Shift — на чотири
-            if resp.has_focus() {
+            if resp.has_focus() && !f.locked {
                 let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
                 ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
                 let step = if ui.input(|i| i.modifiers.shift) { 4 } else { 1 };
@@ -1278,10 +1291,26 @@ impl App {
             }
             if resp.drag_stopped() {
                 if let Some((_, off)) = self.plan_drag.take() {
-                    let max_x = ((w - sizes[i].x) / PLAN_CELL).floor().max(0.0);
-                    let nx = ((x as f32 * PLAN_CELL + off.x) / PLAN_CELL).round().clamp(0.0, max_x);
-                    let ny = ((y as f32 * PLAN_CELL + off.y) / PLAN_CELL).round().max(0.0);
-                    self.send(place([nx as i16, ny as i16]));
+                    let d = [(off.x / PLAN_CELL).round() as i16, (off.y / PLAN_CELL).round() as i16];
+                    let shift = |[x, y]: [i16; 2], sz: egui::Vec2| {
+                        let max_x = ((w - sz.x) / PLAN_CELL).floor().max(0.0) as i16;
+                        [(x + d[0]).clamp(0, max_x), (y + d[1]).max(0)]
+                    };
+                    if group.contains(&f.id) {
+                        // кілька вибраних — їдуть разом, як виділені значки на робочому столі
+                        for (j, g) in fixtures.iter().enumerate().filter(|(_, g)| group.contains(&g.id)) {
+                            self.send(Command::PlaceFixture {
+                                id: g.id.clone(),
+                                pos: Some(shift(pos(g, j), sizes[j])),
+                            });
+                            if !g.copies.is_empty() {
+                                let copies = g.copies.iter().map(|c| shift(*c, sizes[j])).collect();
+                                self.send(Command::PlaceCopies { id: g.id.clone(), copies });
+                            }
+                        }
+                    } else {
+                        self.send(place(shift([x, y], sizes[i])));
+                    }
                 }
             }
         }
@@ -1382,7 +1411,8 @@ impl App {
     ) -> egui::Response {
         let id = Id::new(("tile", &f.id, copy));
         self.tile_rects.push((f.id.clone(), rect));
-        let sense = if drag { Sense::click_and_drag() } else { Sense::click() };
+        // заблокована на плані плитка вибирається, але не перетягується
+        let sense = if drag && !f.locked { Sense::click_and_drag() } else { Sense::click() };
         let resp = ui.interact(rect, id, sense).on_hover_text(&f.profile);
         let selected = self.sel.contains(&f.id);
         let p = ui.painter().clone();
@@ -1396,7 +1426,8 @@ impl App {
             p.rect_stroke(rect.expand(2.0), radius(R_LG + 2), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
         }
         let end_addr = self.v.end(f);
-        let label = format!("{}, DMX {}–{}", f.name, f.address, end_addr);
+        let lock = if drag && f.locked { ", заблоковано на плані" } else { "" };
+        let label = format!("{}, DMX {}–{}{lock}", f.name, f.address, end_addr);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &label));
         // смуга LED-бару (і бар в режимі з одним сегментом) чи кругла лампа
         let n = self.v.bar_cells(f);
@@ -1511,6 +1542,10 @@ impl App {
             let label = format!("●  {badge}");
             text(&label, font(FS_SM), second, &mut lamp_bottom);
         }
+        if drag && f.locked {
+            let r = Rect::from_min_size(pos2(inner.left(), rect.bottom() - S1 - 14.0), vec2(14.0, 14.0));
+            nitor_ui::icons::image("lock", 14.0, MUTED).paint_at(ui, r);
+        }
         if let Some(r) = scr_btn {
             let on = !self.v.screen.skip.contains(&f.id);
             let tip = if on {
@@ -1545,7 +1580,7 @@ impl App {
             let m = self.fixture_menu(&f.id);
             self.want_menu(m);
         }
-        if drag { resp.on_hover_cursor(egui::CursorIcon::Grab) } else { resp }
+        if drag && !f.locked { resp.on_hover_cursor(egui::CursorIcon::Grab) } else { resp }
     }
 
     // ----------------------------------------------------------------- колір --

@@ -138,6 +138,9 @@ pub struct Fixture {
     /// Ще плитки цього приладу на плані: кілька однакових приладів на одній адресі DMX.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copies: Vec<[i16; 2]>,
+    /// Заблоковано на плані: плитку не можна зсунути випадково.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 /// Значення колірних каналів 0..255 (дробові — після ефектів і кросфейду).
@@ -194,6 +197,7 @@ impl Fixture {
             model,
             pos: None,
             copies: vec![],
+            locked: false,
         }
     }
 
