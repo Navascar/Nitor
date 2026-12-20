@@ -47,6 +47,9 @@ xvfb-run -a ./target/debug/nitor` — програма зберігає знім
 - **Стиль роботи** — навичка `/ponytail` (`.claude/skills/ponytail`, MIT, з github.com/dietrichgebert/ponytail):
   найменша повна зміна, без зайвих абстракцій; обхідні рішення позначаються `// shortcut: <межа>, <коли переробити>`.
   Огляд змін — `/ponytail-review`, борг — `/ponytail-debt`.
+- **Контекст** — плагін context-mode (github.com/mksglu/context-mode, ELv2), увімкнений у `.claude/settings.json`:
+  великий вивід команд і файлів іде в локальний індекс (`~/.context-mode`), у розмову — лише потрібне
+  (`ctx_execute`, `ctx_search`). Хукам потрібен Node ≥ 24.15; на старішому вони мовчки вимикаються.
 - **Вигляд** — `DESIGN.md` у корені: токени, елементи, рух і доступність (формат DESIGN.md з
   github.com/voltagent/awesome-design-md). Новий екран — за ним; змінили токени чи елемент — оновіть і його.
 - **Огляд інтерфейсу** — навичка `/web-design-guidelines` (`.claude/skills/web-design-guidelines`, MIT,
