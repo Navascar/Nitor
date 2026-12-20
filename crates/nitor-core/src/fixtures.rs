@@ -4,7 +4,9 @@
 //! * `r g b w a uv` — колірні канали; `dim` — загальний диммер приладу;
 //! * `strobe` — апаратний строб; `zero` — завжди 0; `full` — завжди 255;
 //! * `=N` — завжди значення N (0..255), напр. канал режиму, що має стояти на «ручному RGB»;
-//! * `macro` — вибір вбудованої програми (пресету) приладу; `speed` — швидкість програми.
+//! * `macro` — вибір вбудованої програми (пресету) приладу; `speed` — швидкість програми;
+//! * `c m y` — субтрактивне змішування (CMY-фільтри рухомих голів): відтінок — у фільтри, яскравість — у `dim`;
+//! * `wheel:V=RRGGBB,…` — колесо кольорів: DMX-значення слотів і їхні кольори; ставиться найближчий слот.
 //!
 //! Якщо колірна роль повторюється (`r g b r g b …`), прилад має кілька сегментів:
 //! k-те входження ролі належить сегменту k (LED-бари з незалежними секціями).
@@ -17,7 +19,8 @@ use crate::{DMX_CHANNELS, Result, bail};
 /// Колірні ролі в порядку інтерфейсу.
 pub const COLOR_KEYS: [&str; 6] = ["r", "g", "b", "w", "a", "uv"];
 /// Усі ролі, крім `=N`.
-pub const ROLES: [&str; 12] = ["r", "g", "b", "w", "a", "uv", "dim", "strobe", "zero", "full", "macro", "speed"];
+pub const ROLES: [&str; 15] =
+    ["r", "g", "b", "w", "a", "uv", "dim", "strobe", "zero", "full", "macro", "speed", "c", "m", "y"];
 
 /// Профілі: назва → ролі каналів (порядок важливий для меню).
 pub type Profiles = IndexMap<String, Vec<String>>;
@@ -345,13 +348,38 @@ pub fn fixed_value(role: &str) -> Option<u8> {
     digits.parse::<u32>().ok().filter(|v| *v <= 255).map(|v| v as u8)
 }
 
+/// Слоти колеса кольорів з ролі `wheel:V=RRGGBB,…`: (DMX-значення, [r, g, b]).
+pub fn wheel_slots(role: &str) -> Option<Vec<(u8, [f64; 3])>> {
+    let list = role.strip_prefix("wheel:")?;
+    let slots = list
+        .split(',')
+        .map(|slot| {
+            let (v, hex) = slot.split_once('=')?;
+            let c = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)?;
+            Some((v.parse().ok()?, [(c >> 16) as f64, (c >> 8 & 255) as f64, (c & 255) as f64]))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!slots.is_empty()).then_some(slots)
+}
+
+/// Слот колеса, найближчий до відтінку `rgb` (кольори порівнюються після нормування за яскравістю).
+fn nearest_slot(slots: &[(u8, [f64; 3])], rgb: [f64; 3]) -> u8 {
+    let norm = |c: [f64; 3]| {
+        let m = c[0].max(c[1]).max(c[2]);
+        if m <= 0.0 { [1.0; 3] } else { c.map(|v| v / m) }
+    };
+    let want = norm(rgb);
+    let dist = |c: &[f64; 3]| norm(*c).iter().zip(want).map(|(a, b)| (a - b) * (a - b)).sum::<f64>();
+    slots.iter().min_by(|a, b| dist(&a.1).total_cmp(&dist(&b.1))).map_or(0, |s| s.0)
+}
+
 pub fn validate_profile(channels: &[String]) -> Result<()> {
     if channels.is_empty() || channels.len() > DMX_CHANNELS {
         bail!("профіль має містити 1..512 каналів");
     }
     let bad: Vec<&str> = channels
         .iter()
-        .filter(|c| !ROLES.contains(&c.as_str()) && fixed_value(c).is_none())
+        .filter(|c| !ROLES.contains(&c.as_str()) && fixed_value(c).is_none() && wheel_slots(c).is_none())
         .map(|c| c.as_str())
         .collect();
     if !bad.is_empty() {
@@ -385,6 +413,16 @@ pub fn render_fixture(universe: &mut [u8], fx: &Fixture, channels: &[String], co
     // немає білого каналу — білий додається до R, G, B (повзунок «Білий» працює і для RGB)
     let mix_white = !channels.iter().any(|c| c == "w");
     let mut seen = [0usize; 6];
+    // CMY і колесо кольорів не гасять світло самі: яскравість (найсильніший канал) — у диммер,
+    // а у фільтри — лише відтінок. shortcut: беруть колір першого сегмента, якщо з'являться бари з CMY — по сегментах
+    let cmy = channels.iter().any(|c| matches!(c.as_str(), "c" | "m" | "y"));
+    let filtered = cmy || channels.iter().any(|c| c.starts_with("wheel:"));
+    let rgb = {
+        let c = colors[0];
+        let mix = |v: f64| if mix_white { (v + c.w).min(255.0) } else { v };
+        [mix(c.r), mix(c.g), mix(c.b)]
+    };
+    let peak = rgb[0].max(rgb[1]).max(rgb[2]);
     for (i, role) in channels.iter().enumerate() {
         let ch = base + i;
         if ch >= universe.len() {
@@ -402,7 +440,21 @@ pub fn render_fixture(universe: &mut [u8], fx: &Fixture, channels: &[String], co
             raw * scale
         } else {
             match role {
+                "dim" if filtered => peak * level,
                 "dim" => 255.0 * level,
+                "c" | "m" | "y" => {
+                    let k = ["c", "m", "y"].iter().position(|x| *x == role).unwrap_or(0);
+                    if has_dim {
+                        if peak > 0.0 { 255.0 * (1.0 - rgb[k] / peak) } else { 0.0 }
+                    } else {
+                        255.0 - rgb[k] * scale
+                    }
+                }
+                _ if role.starts_with("wheel:") => {
+                    // поруч із CMY колесо стоїть на білому: фарбують фільтри
+                    let want = if cmy { [255.0; 3] } else { rgb };
+                    wheel_slots(role).map_or(0.0, |sl| nearest_slot(&sl, want) as f64)
+                }
                 "strobe" => fx.strobe as f64,
                 // 000–005 — без програми; програма гасне разом з блекаутом / майстром 0
                 "macro" => match fx.preset {
@@ -465,6 +517,28 @@ mod tests {
         assert!(validate_profile(&[]).is_err());
         let e = validate_profile(&roles(&["r", "x", "=300"])).unwrap_err();
         assert_eq!(e.0, "невідомі ролі каналів: x, =300");
+    }
+
+    #[test]
+    fn cmy_and_wheel() {
+        let wheel = "wheel:0=ffffff,10=ff0000,20=0000ff,30=ffff00";
+        assert!(validate_profile(&roles(&["dim", "c", "m", "y", wheel])).is_ok());
+        assert!(validate_profile(&roles(&["wheel:", "wheel:5=fff"])).is_err());
+        let mut f = fx(1, "x");
+        f.dimmer = 255;
+        let draw = |ch: &[&str], c: Color| {
+            let mut u = [0u8; 8];
+            render_fixture(&mut u, &f, &roles(ch), &[c], 1.0);
+            u
+        };
+        // помаранчевий половинної яскравості: диммер — 50 %, жовтий фільтр відкритий, пурпуровий — наполовину
+        let u = draw(&["dim", "c", "m", "y", wheel], Color::rgb(128.0, 64.0, 0.0));
+        assert_eq!(&u[..5], &[128, 0, 128, 255, 0], "CMY фарбує, колесо — біле");
+        assert_eq!(draw(&["dim", "c", "m", "y"], Color::rgb(0.0, 0.0, 0.0))[0], 0, "чорний — диммер на нулі");
+        let u = draw(&["dim", wheel], Color::rgb(0.0, 0.0, 200.0));
+        assert_eq!(&u[..2], &[200, 20], "синій слот, яскравість — у диммер");
+        assert_eq!(draw(&["dim", wheel], Color::rgb(255.0, 200.0, 0.0))[1], 30, "найближчий — жовтий");
+        assert_eq!(draw(&["c", "m", "y"], Color::rgb(255.0, 0.0, 0.0))[..3], [0, 255, 255], "без диммера");
     }
 
     #[test]

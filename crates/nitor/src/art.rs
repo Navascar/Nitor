@@ -2,18 +2,21 @@
 
 use nitor_core::library::LibModel;
 
-pub const LED: [(&str, &str, &str); 6] = [
+pub const LED: [(&str, &str, &str); 8] = [
     ("r", "#ff4a4a", "R"),
     ("g", "#3ddc6b", "G"),
     ("b", "#4f7dff", "B"),
     ("w", "#f4f1e8", "W"),
     ("a", "#ffb02e", "A"),
     ("uv", "#a066ff", "UV"),
+    ("c", "#3fd8e0", "CMY"),
+    ("wheel", "#ff8a3d", "Колесо кольорів"),
 ];
 
 /// Колірні канали моделі в порядку r g b w a uv.
 pub fn colors(fx: &LibModel) -> Vec<(&'static str, &'static str, &'static str)> {
-    LED.iter().copied().filter(|(k, _, _)| fx.modes.iter().any(|m| m.channels().iter().any(|c| c == k))).collect()
+    let has = |k: &str, c: &String| c == k || (k == "wheel" && c.starts_with("wheel:"));
+    LED.iter().copied().filter(|(k, _, _)| fx.modes.iter().any(|m| m.channels().iter().any(|c| has(k, c)))).collect()
 }
 
 fn segments(fx: &LibModel) -> usize {

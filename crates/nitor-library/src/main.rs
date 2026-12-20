@@ -7,7 +7,8 @@
 //! Кожен режим кожного приладу переводиться в ролі каналів програми: кольори (r g b w a uv),
 //! dim, strobe, «=N» (фіксоване значення) або zero. Безпечні правила: канал строба/затвора
 //! ставиться на «відкрито», макроси та програми — на «без функції», щоб прилад гарантовано
-//! слухався кольорів. Беруться лише прилади з адитивним змішуванням кольорів (RGB/RGBW/…).
+//! слухався кольорів. Беруться прилади, якими програма може керувати: змішування RGB/RGBW/…,
+//! CMY-фільтри, колесо кольорів (найближчий слот) або лише диммер (білий прилад).
 //!
 //! Запуск:
 //!   cargo run -p nitor-library -- --ofl ../open-fixture-library/fixtures --qlc ../qlcplus/resources/fixtures
@@ -39,7 +40,10 @@ fn color_role(name: Option<&str>) -> Option<String> {
         "white" | "warm white" | "cold white" => "w",
         "amber" => "a",
         "uv" | "ultraviolet" => "uv",
-        "lime" | "cyan" | "indigo" | "magenta" | "yellow" | "lavender" | "orange" | "pink" => "zero",
+        "cyan" => "c",
+        "magenta" => "m",
+        "yellow" => "y",
+        "lime" | "indigo" | "lavender" | "orange" | "pink" => "zero",
         _ => return None,
     };
     Some(r.into())
@@ -57,7 +61,94 @@ fn fixed(v: i64) -> String {
 
 fn usable(roles: &[String]) -> bool {
     let has = |r: &str| roles.iter().any(|x| x == r);
-    (has("r") && has("g") && has("b")) || has("w")
+    (has("r") && has("g") && has("b")) || has("w") || roles.iter().any(|x| x.starts_with("wheel:"))
+}
+
+/// Роль каналу й, якщо це колесо кольорів, його таблиця (`wheel:…`).
+type Chan = (String, Option<String>);
+
+/// Ролі режиму: що саме керує кольором, залежить від усіх каналів разом.
+/// Є R, G і B — CMY не чіпаємо (світлодіоди змішують самі); інакше — CMY (лише повний набір).
+/// Перше колесо кольорів — лише в приладів без світлодіодних кольорів. Прилад без жодного кольору, але з диммером, — білий прилад.
+fn finish(chans: Vec<Chan>, light: bool) -> Vec<String> {
+    let has = |r: &str| chans.iter().any(|c| c.0 == r);
+    let rgb = has("r") && has("g") && has("b");
+    let cmy = !rgb && has("c") && has("m") && has("y");
+    // колесо — лише коли світлодіодних кольорів немає зовсім: у LED-приладів це макроси, що заважали б W/A
+    let mut wheel = !chans.iter().any(|c| COLOR_ROLES[..6].contains(&c.0.as_str()) && !(cmy && c.0 == "w"));
+    let mut out: Vec<String> = chans
+        .into_iter()
+        .map(|(role, w)| match (role.as_str(), w) {
+            ("c" | "m" | "y", _) if !cmy => "zero".into(),
+            // білого світлодіода в CMY-голови немає: «білий» там — фільтр температури кольору
+            ("w", _) if cmy => "zero".into(),
+            (_, Some(w)) if wheel => {
+                wheel = false;
+                w
+            }
+            _ => role,
+        })
+        .collect();
+    let colored = |r: &String| COLOR_ROLES.contains(&r.as_str()) || r.starts_with("wheel:");
+    if light && !out.iter().any(colored) {
+        out.iter_mut().filter(|r| *r == "dim").for_each(|r| *r = "w".into());
+    }
+    out
+}
+
+/// Не світло: «диммер» у таких приладів — подача диму, вентилятор тощо.
+fn is_light(category: &str, name: &str) -> bool {
+    static NOT_LIGHT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)haze|hazer|fog|smoke|fan|bubble|snow|flame|spark|cryo|fazer").unwrap());
+    !NOT_LIGHT.is_match(category) && !NOT_LIGHT.is_match(name)
+}
+
+const COLOR_ROLES: [&str; 9] = ["r", "g", "b", "w", "a", "uv", "c", "m", "y"];
+
+/// Колір слота колеса за назвою: «Red 308», «Congo blue», «CTO»… `None` — назва не про колір.
+fn named_color(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    const NAMES: [(&str, &str); 22] = [
+        ("open", "ffffff"),
+        ("white", "ffffff"),
+        ("clear", "ffffff"),
+        ("cto", "ffc58f"),
+        ("ctc", "ffc58f"),
+        ("warm", "ffc58f"),
+        ("ctb", "cfe0ff"),
+        ("congo", "3a00a8"),
+        ("lavender", "b57edc"),
+        ("purple", "8000ff"),
+        ("violet", "8000ff"),
+        ("uv", "6000ff"),
+        ("magenta", "ff00ff"),
+        ("pink", "ff60c0"),
+        ("orange", "ff8000"),
+        ("amber", "ffbf00"),
+        ("yellow", "ffff00"),
+        ("cyan", "00ffff"),
+        ("turquoise", "00ffc0"),
+        ("green", "00ff00"),
+        ("blue", "0000ff"),
+        ("red", "ff0000"),
+    ];
+    NAMES.iter().find(|(k, _)| n.contains(k)).map(|(_, v)| *v)
+}
+
+/// Таблиця колеса з пар (початок діапазону, кінець, колір): лише якщо є хоч один не білий слот.
+fn wheel_role(mut slots: Vec<(i64, i64, String)>) -> Option<String> {
+    // чорний слот («вимкнено» в макросах) — не колір для світла
+    slots.retain(|s| s.2 != "000000");
+    if slots.len() < 2 || slots.iter().all(|s| s.2 == "ffffff") {
+        return None;
+    }
+    let list: Vec<String> = slots.iter().map(|(lo, hi, c)| format!("{}={c}", ((lo + hi) / 2).clamp(0, 255))).collect();
+    Some(format!("wheel:{}", list.join(",")))
+}
+
+fn hex(c: &str) -> Option<String> {
+    let h = c.trim().trim_start_matches('#').to_lowercase();
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then_some(h)
 }
 
 /// Ціле: число — з відкиданням дробової частини, рядок — розбір.
@@ -146,6 +237,44 @@ fn ofl_role(ch: Option<&Value>) -> String {
     "zero".into()
 }
 
+/// Колесо кольорів OFL: слоти `WheelSlot` з точним номером і `ColorPreset` з кольором.
+fn ofl_wheel(fx: &Value, name: &str, ch: &Value) -> Option<String> {
+    let mut slots = vec![];
+    for c in ofl_caps(ch) {
+        let r = c.get("dmxRange").and_then(Value::as_array);
+        let (lo, hi) = r.map_or((0, 255), |r| (r.first().map_or(0, as_int), r.get(1).map_or(255, as_int)));
+        let color = match s(&c, "type") {
+            Some("WheelSlot") => {
+                let Some(n) = c.get("slotNumber").and_then(Value::as_i64) else { continue };
+                let wheel = s(&c, "wheel").unwrap_or(name);
+                let slot = fx.get("wheels")?.get(wheel)?.get("slots")?.get((n - 1).max(0) as usize)?;
+                match s(slot, "type") {
+                    Some("Open") => Some("ffffff".to_string()),
+                    Some("Color") => slot
+                        .get("colors")
+                        .and_then(|c| c.get(0))
+                        .and_then(Value::as_str)
+                        .and_then(hex)
+                        .or_else(|| s(slot, "name").and_then(named_color).map(String::from)),
+                    _ => None,
+                }
+            }
+            Some("ColorPreset") => c
+                .get("colors")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 1)
+                .and_then(|a| a[0].as_str())
+                .and_then(hex)
+                .or_else(|| s(&c, "comment").and_then(named_color).map(String::from)),
+            _ => None,
+        };
+        if let Some(color) = color {
+            slots.push((lo, hi, color));
+        }
+    }
+    wheel_role(slots)
+}
+
 fn ofl_pixel_count(fx: &Value, repeat: Option<&Value>) -> usize {
     if let Some(Value::Array(a)) = repeat {
         return a.len();
@@ -230,9 +359,11 @@ fn load_ofl(root: &Path) -> Vec<Fx> {
             }
         }
         let templates = fx.get("templateChannels").and_then(Value::as_object).unwrap_or(&empty);
+        let cats = fx.get("categories").map(|c| c.to_string()).unwrap_or_default();
+        let light = is_light(&cats, s(&fx, "name").unwrap_or(""));
         let mut modes: Modes = vec![];
         for mode in fx.get("modes").and_then(Value::as_array).into_iter().flatten() {
-            let mut roles: Vec<String> = vec![];
+            let mut roles: Vec<Chan> = vec![];
             for item in mode.get("channels").and_then(Value::as_array).into_iter().flatten() {
                 if item.get("insert").and_then(Value::as_str) == Some("matrixChannels") {
                     let count = ofl_pixel_count(&fx, item.get("repeatFor"));
@@ -248,21 +379,25 @@ fn load_ofl(root: &Path) -> Vec<Fx> {
                         .collect();
                     if item.get("channelOrder").and_then(Value::as_str) == Some("perChannel") {
                         for r in &tpl_roles {
-                            roles.extend(std::iter::repeat_n(r.clone(), count));
+                            roles.extend(std::iter::repeat_n((r.clone(), None), count));
                         }
                     } else {
                         for _ in 0..count {
-                            roles.extend(tpl_roles.iter().cloned());
+                            roles.extend(tpl_roles.iter().map(|r| (r.clone(), None)));
                         }
                     }
                 } else {
                     match item.as_str() {
-                        None => roles.push("zero".into()),
-                        Some(name) if fine.contains(name) => roles.push("zero".into()),
-                        Some(name) => roles.push(ofl_role(chans.get(name))),
+                        None => roles.push(("zero".into(), None)),
+                        Some(name) if fine.contains(name) => roles.push(("zero".into(), None)),
+                        Some(name) => {
+                            let ch = chans.get(name);
+                            roles.push((ofl_role(ch), ch.and_then(|ch| ofl_wheel(&fx, name, ch))));
+                        }
                     }
                 }
             }
+            let roles = finish(roles, light);
             if !roles.is_empty() && usable(&roles) && roles.len() <= 512 {
                 let name = s(mode, "shortName")
                     .filter(|x| !x.is_empty())
@@ -298,7 +433,10 @@ fn qlc_color(preset: &str) -> Option<&'static str> {
         "IntensityAmber" => "a",
         "IntensityUV" => "uv",
         "IntensityDimmer" | "IntensityMasterDimmer" => "dim",
-        "IntensityCyan" | "IntensityMagenta" | "IntensityYellow" | "IntensityLime" | "IntensityIndigo" => "zero",
+        "IntensityCyan" => "c",
+        "IntensityMagenta" => "m",
+        "IntensityYellow" => "y",
+        "IntensityLime" | "IntensityIndigo" => "zero",
         _ => return None,
     })
 }
@@ -368,6 +506,28 @@ fn qlc_role(ch: roxmltree::Node) -> String {
     "zero".into()
 }
 
+/// Колесо кольорів QLC+: можливості з кольором (`Res1`/`Color`) або з назвою кольору.
+fn qlc_wheel(ch: roxmltree::Node) -> Option<String> {
+    if text(child(ch, "Group")) != "Colour" {
+        return None;
+    }
+    let slots = ch
+        .children()
+        .filter(|c| c.is_element() && c.tag_name().name() == "Capability")
+        .filter(|c| c.attribute("Preset") != Some("ColorDoubleMacro") && c.attribute("Res2").is_none())
+        .filter_map(|c| {
+            let num = |k: &str, d: i64| c.attribute(k).map_or(d, |v| v.trim().parse().unwrap_or(0));
+            let color = c
+                .attribute("Res1")
+                .or(c.attribute("Color"))
+                .and_then(hex)
+                .or_else(|| named_color(c.text().unwrap_or("")).map(String::from))?;
+            Some((num("Min", 0), num("Max", 255), color))
+        })
+        .collect();
+    wheel_role(slots)
+}
+
 fn load_qlc(root: &Path) -> Vec<Fx> {
     let mut out = vec![];
     for path in glob2(root, "qxf") {
@@ -381,8 +541,9 @@ fn load_qlc(root: &Path) -> Vec<Fx> {
         let model = child(t, "Model").and_then(|n| n.text()).map(|s| s.trim().to_string()).unwrap_or(stem);
         let mut chans = std::collections::HashMap::new();
         for c in t.children().filter(|c| c.is_element() && c.tag_name().name() == "Channel") {
-            chans.insert(c.attribute("Name").unwrap_or("").to_string(), qlc_role(c));
+            chans.insert(c.attribute("Name").unwrap_or("").to_string(), (qlc_role(c), qlc_wheel(c)));
         }
+        let light = is_light(child(t, "Type").and_then(|n| n.text()).unwrap_or(""), &model);
         let mut modes: Modes = vec![];
         for mode in t.children().filter(|c| c.is_element() && c.tag_name().name() == "Mode") {
             let mut items: Vec<(i64, String)> = mode
@@ -396,8 +557,10 @@ fn load_qlc(root: &Path) -> Vec<Fx> {
                 })
                 .collect();
             items.sort();
-            let roles: Vec<String> =
-                items.iter().map(|(_, n)| chans.get(n).cloned().unwrap_or_else(|| "zero".into())).collect();
+            let roles = finish(
+                items.iter().map(|(_, n)| chans.get(n).cloned().unwrap_or(("zero".into(), None))).collect(),
+                light,
+            );
             if !roles.is_empty() && usable(&roles) {
                 let name = mode
                     .attribute("Name")
@@ -446,15 +609,37 @@ fn norm(s: &str) -> String {
     s.to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
 }
 
+/// Наскільки повно програма керує кольором приладу: RGB > CMY > колесо > лише білий.
+fn rank(fx: &Fx) -> u8 {
+    let all = || fx.modes.iter().flat_map(|m| m.1.iter());
+    if all().any(|r| r == "r") {
+        3
+    } else if all().any(|r| r == "c") {
+        2
+    } else if all().any(|r| r.starts_with("wheel:")) {
+        1
+    } else {
+        0
+    }
+}
+
 fn build(ofl: &Path, qlc: &Path) -> (usize, usize, Vec<Fx>) {
     let (o, q) = (load_ofl(ofl), load_qlc(qlc));
     let (no, nq) = (o.len(), q.len());
-    let mut seen = HashSet::new();
-    let mut merged = vec![];
+    let mut seen: std::collections::HashMap<(String, String), usize> = Default::default();
+    let mut merged: Vec<Fx> = vec![];
     for fx in o.into_iter().chain(q) {
-        // OFL має пріоритет: точніша схема
-        if seen.insert((norm(&fx.m), norm(&fx.n))) {
-            merged.push(fx);
+        // OFL має пріоритет (точніша схема), якщо керує кольором не гірше за QLC+
+        match seen.entry((norm(&fx.m), norm(&fx.n))) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(merged.len());
+                merged.push(fx);
+            }
+            std::collections::hash_map::Entry::Occupied(e) => {
+                if rank(&fx) > rank(&merged[*e.get()]) {
+                    merged[*e.get()] = fx;
+                }
+            }
         }
     }
     merged.sort_by_key(|f| (f.m.to_lowercase(), f.n.to_lowercase()));
@@ -528,6 +713,27 @@ mod tests {
         let red = json!({"capability": {"type": "ColorIntensity", "color": "Red"}});
         assert_eq!(ofl_role(Some(&red)), "r");
         assert_eq!(ofl_role(None), "zero");
+    }
+
+    #[test]
+    fn color_control() {
+        let ch = |v: &[&str]| v.iter().map(|r| (r.to_string(), None)).collect::<Vec<Chan>>();
+        let wheel = wheel_role(vec![(0, 9, "ffffff".into()), (10, 19, "ff0000".into()), (20, 29, "000000".into())]);
+        assert_eq!(wheel.as_deref(), Some("wheel:4=ffffff,14=ff0000"), "середина діапазону, без чорного");
+        let mut head = ch(&["dim", "c", "m", "y", "w"]);
+        head.push(("zero".into(), wheel.clone()));
+        assert_eq!(finish(head, true), ["dim", "c", "m", "y", "zero", "wheel:4=ffffff,14=ff0000"]);
+        let mut led = ch(&["r", "g", "b", "c"]);
+        led.push(("zero".into(), wheel));
+        assert_eq!(
+            finish(led, true),
+            ["r", "g", "b", "zero", "zero"],
+            "у LED колесо — макроси, блакитний — світлодіод"
+        );
+        assert_eq!(finish(ch(&["dim", "dim"]), true), ["w", "w"], "диммерний блок — білі сегменти");
+        assert_eq!(finish(ch(&["dim"]), false), ["dim"], "димова машина — не світло");
+        assert!(!is_light("Hazer", "JEM K1"));
+        assert_eq!(named_color("Congo Blue 181"), Some("3a00a8"));
     }
 
     #[test]
