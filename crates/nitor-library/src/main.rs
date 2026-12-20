@@ -64,36 +64,165 @@ fn usable(roles: &[String]) -> bool {
     (has("r") && has("g") && has("b")) || has("w") || roles.iter().any(|x| x.starts_with("wheel:"))
 }
 
-/// Роль каналу й, якщо це колесо кольорів, його таблиця (`wheel:…`).
-type Chan = (String, Option<String>);
+/// Канал режиму: роль, таблиця колеса кольорів (`wheel:…`) і вбудовані програми (`macro:…`), якщо є.
+#[derive(Clone, Default)]
+struct Chan {
+    role: String,
+    wheel: Option<String>,
+    progs: Option<String>,
+}
+
+impl Chan {
+    fn new(role: String) -> Chan {
+        Chan { role, ..Default::default() }
+    }
+}
 
 /// Ролі режиму: що саме керує кольором, залежить від усіх каналів разом.
 /// Є R, G і B — CMY не чіпаємо (світлодіоди змішують самі); інакше — CMY (лише повний набір).
-/// Перше колесо кольорів — лише в приладів без світлодіодних кольорів. Прилад без жодного кольору, але з диммером, — білий прилад.
+/// Перше колесо кольорів — лише в приладів без світлодіодних кольорів; у решти таке колесо — колірні макроси,
+/// тобто пресети. Канал програм, що стоїть на «без програми», стає каналом пресетів. Прилад без жодного
+/// кольору, але з диммером, — білий прилад.
 fn finish(chans: Vec<Chan>, light: bool) -> Vec<String> {
-    let has = |r: &str| chans.iter().any(|c| c.0 == r);
+    let has = |r: &str| chans.iter().any(|c| c.role == r);
     let rgb = has("r") && has("g") && has("b");
     let cmy = !rgb && has("c") && has("m") && has("y");
     // колесо — лише коли світлодіодних кольорів немає зовсім: у LED-приладів це макроси, що заважали б W/A
-    let mut wheel = !chans.iter().any(|c| COLOR_ROLES[..6].contains(&c.0.as_str()) && !(cmy && c.0 == "w"));
+    let mut wheel = !chans.iter().any(|c| COLOR_ROLES[..6].contains(&c.role.as_str()) && !(cmy && c.role == "w"));
+    let mut total = 0;
     let mut out: Vec<String> = chans
         .into_iter()
-        .map(|(role, w)| match (role.as_str(), w) {
-            ("c" | "m" | "y", _) if !cmy => "zero".into(),
+        .map(|c| match (c.role.as_str(), c.wheel, c.progs) {
+            ("c" | "m" | "y", _, _) if !cmy => "zero".into(),
             // білого світлодіода в CMY-голови немає: «білий» там — фільтр температури кольору
-            ("w", _) if cmy => "zero".into(),
-            (_, Some(w)) if wheel => {
+            ("w", _, _) if cmy => "zero".into(),
+            (_, Some(w), _) if wheel => {
                 wheel = false;
                 w
             }
-            _ => role,
+            (r, _, Some(p)) if (r == "zero" || r.starts_with('=')) && total < MAX_PROGRAMS => {
+                total += p.matches(';').count();
+                p
+            }
+            _ => c.role,
         })
         .collect();
+    // швидкість програм без самих програм нічого не робить
+    if !out.iter().any(|r| r.starts_with("macro:")) {
+        out.iter_mut().filter(|r| *r == "speed").for_each(|r| *r = "zero".into());
+    }
     let colored = |r: &String| COLOR_ROLES.contains(&r.as_str()) || r.starts_with("wheel:");
     if light && !out.iter().any(colored) {
         out.iter_mut().filter(|r| *r == "dim").for_each(|r| *r = "w".into());
     }
     out
+}
+
+/// Пресетів на прилад не більше: далі — сотні фігур лазера чи рухів голови, кнопками їх не вибирають.
+// shortcut: решта програм відкидається, якщо попросять — прокручуваний список чи пошук у «Пресетах»
+const MAX_PROGRAMS: usize = 64;
+
+/// Програма приладу: DMX-значення, група (c — колір, e — ефект, s — від звуку), колір і назва.
+type Prog = (i64, char, Option<String>, String);
+
+/// Роль `macro:НЕЙТРАЛЬ;V:g:RRGGBB:Назва;…` з програм каналу (щонайменше дві різні).
+fn macro_role(neutral: &str, progs: Vec<Prog>) -> Option<String> {
+    let neutral = if neutral == "zero" { 0 } else { neutral.strip_prefix('=')?.parse().ok()? };
+    let mut seen = HashSet::new();
+    let list: Vec<String> = progs
+        .into_iter()
+        .filter(|p| p.0 != neutral && seen.insert(p.3.to_lowercase()))
+        .take(MAX_PROGRAMS)
+        .map(|(v, g, hex, name)| {
+            format!("{}:{g}:{}:{}", v.clamp(0, 255), hex.unwrap_or_default(), name.replace(';', ","))
+        })
+        .collect();
+    (list.len() >= 2).then(|| format!("macro:{neutral};{}", list.join(";")))
+}
+
+/// Не програма: «без функції», стоп, скидання, рухи голови, зсув фази тощо.
+static NOT_PROGRAM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)no ?func|no ?effect|^off$|^none|blackout|reserved|^stop|no rotation|reset|lamp|size=|phase|offset|pan|tilt|^\d+k$|manual|dmx|^open$",
+    )
+    .unwrap()
+});
+
+/// Назва програми українською: поширені слова з баз приладів, номер лишається.
+fn program_name(raw: &str) -> String {
+    const WORDS: [(&str, &str); 38] = [
+        ("colorjump", "Стрибок кольорів"),
+        ("colorfade", "Перелив кольорів"),
+        ("preprogrammed automatic show no.", "Авто"),
+        ("preprogrammed automatic show", "Авто"),
+        ("sound controlled program", "Від звуку"),
+        ("sound active program", "Від звуку"),
+        ("sound active mode", "Від звуку"),
+        ("sound active", "Від звуку"),
+        ("sound controlled", "Від звуку"),
+        ("sound control", "Від звуку"),
+        ("sound mode", "Від звуку"),
+        ("sound show", "Від звуку"),
+        ("music", "Від звуку"),
+        ("sound", "Від звуку"),
+        ("automatic show", "Авто"),
+        ("auto program", "Авто"),
+        ("auto show", "Авто"),
+        ("automatic", "Авто"),
+        ("auto", "Авто"),
+        ("built in program", "Програма"),
+        ("internal program", "Програма"),
+        ("built in effect", "Ефект"),
+        ("program", "Програма"),
+        ("static pattern", "Візерунок"),
+        ("dynamic pattern", "Візерунок"),
+        ("pattern", "Візерунок"),
+        ("macro", "Макрос"),
+        ("effect", "Ефект"),
+        ("chase", "Чейз"),
+        ("show", "Шоу"),
+        ("flow", "Потік"),
+        ("color change", "Зміна кольору"),
+        ("color fade", "Перелив кольорів"),
+        ("random color", "Випадковий колір"),
+        ("custom", "Власна програма"),
+        ("fx", "Ефект"),
+        ("mode", "Режим"),
+        ("color", "Колір"),
+    ];
+    let t = raw.trim();
+    // «Sound-active» і «Sound active» — одне й те саме
+    let low = t.to_lowercase().replace(['-', '_'], " ");
+    for (k, v) in WORDS.iter().chain(&COLOR_NAMES) {
+        if let Some(rest) = low.strip_prefix(k) {
+            let rest = rest.trim_start_matches([' ', '-', '#', ':']);
+            // лише номер чи порожньо — інакше це інша назва, що починається так само
+            if rest.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '.') {
+                return format!("{v} {}", rest.trim()).trim().to_string();
+            }
+        }
+    }
+    t.to_string()
+}
+
+const COLOR_NAMES: [(&str, &str); 12] = [
+    ("red", "Червоний"),
+    ("green", "Зелений"),
+    ("blue", "Синій"),
+    ("white", "Білий"),
+    ("yellow", "Жовтий"),
+    ("cyan", "Блакитний"),
+    ("magenta", "Пурпуровий"),
+    ("purple", "Фіолетовий"),
+    ("violet", "Фіолетовий"),
+    ("orange", "Помаранчевий"),
+    ("amber", "Бурштиновий"),
+    ("pink", "Рожевий"),
+];
+
+fn sound(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.contains("sound") || n.contains("music") || n.contains("audio")
 }
 
 /// Не світло: «диммер» у таких приладів — подача диму, вентилятор тощо.
@@ -210,6 +339,9 @@ fn ofl_role(ch: Option<&Value>) -> String {
     if caps.len() == 1 && t == Some("Intensity") {
         return "dim".into();
     }
+    if caps.iter().all(|c| s(c, "type") == Some("EffectSpeed")) {
+        return "speed".into();
+    }
     let at0 = caps.iter().find(|c| range0(c) == 0).unwrap_or(first);
     if caps.iter().any(|c| matches!(s(c, "type"), Some("ShutterStrobe" | "StrobeSpeed" | "StrobeDuration"))) {
         let opened =
@@ -273,6 +405,41 @@ fn ofl_wheel(fx: &Value, name: &str, ch: &Value) -> Option<String> {
         }
     }
     wheel_role(slots)
+}
+
+/// Програми каналу OFL: ефекти (авто, від звуку, стрибок кольорів…) і колірні макроси.
+fn ofl_programs(ch: &Value) -> Vec<Prog> {
+    let mut out = vec![];
+    for c in ofl_caps(ch) {
+        let r = c.get("dmxRange").and_then(Value::as_array);
+        let (lo, hi) = r.map_or((0, 255), |r| (r.first().map_or(0, as_int), r.get(1).map_or(255, as_int)));
+        let v = (lo + hi) / 2;
+        match s(&c, "type") {
+            Some("Effect") => {
+                let raw = s(&c, "effectName").or(s(&c, "effectPreset")).unwrap_or("");
+                if raw.is_empty() || NOT_PROGRAM.is_match(raw) {
+                    continue;
+                }
+                let g = if c.get("soundControlled").and_then(Value::as_bool) == Some(true) || sound(raw) {
+                    's'
+                } else {
+                    'e'
+                };
+                out.push((v, g, None, program_name(raw)));
+            }
+            Some("ColorPreset") => {
+                let cols = c.get("colors").and_then(Value::as_array);
+                let hex = cols.filter(|a| a.len() == 1).and_then(|a| a[0].as_str()).and_then(hex);
+                let raw = s(&c, "comment").unwrap_or("");
+                if raw.is_empty() || NOT_PROGRAM.is_match(raw) {
+                    continue;
+                }
+                out.push((v, 'c', hex, program_name(raw)));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn ofl_pixel_count(fx: &Value, repeat: Option<&Value>) -> usize {
@@ -379,20 +546,25 @@ fn load_ofl(root: &Path) -> Vec<Fx> {
                         .collect();
                     if item.get("channelOrder").and_then(Value::as_str) == Some("perChannel") {
                         for r in &tpl_roles {
-                            roles.extend(std::iter::repeat_n((r.clone(), None), count));
+                            roles.extend(std::iter::repeat_n(Chan::new(r.clone()), count));
                         }
                     } else {
                         for _ in 0..count {
-                            roles.extend(tpl_roles.iter().map(|r| (r.clone(), None)));
+                            roles.extend(tpl_roles.iter().map(|r| Chan::new(r.clone())));
                         }
                     }
                 } else {
                     match item.as_str() {
-                        None => roles.push(("zero".into(), None)),
-                        Some(name) if fine.contains(name) => roles.push(("zero".into(), None)),
+                        None => roles.push(Chan::new("zero".into())),
+                        Some(name) if fine.contains(name) => roles.push(Chan::new("zero".into())),
                         Some(name) => {
                             let ch = chans.get(name);
-                            roles.push((ofl_role(ch), ch.and_then(|ch| ofl_wheel(&fx, name, ch))));
+                            let role = ofl_role(ch);
+                            roles.push(Chan {
+                                wheel: ch.and_then(|ch| ofl_wheel(&fx, name, ch)),
+                                progs: ch.and_then(|ch| macro_role(&role, ofl_programs(ch))),
+                                role,
+                            });
                         }
                     }
                 }
@@ -453,6 +625,14 @@ fn qlc_role(ch: roxmltree::Node) -> String {
     let preset = ch.attribute("Preset").unwrap_or("");
     if let Some(r) = qlc_color(preset) {
         return r.into();
+    }
+    let name = ch.attribute("Name").unwrap_or("").to_lowercase();
+    // швидкість програм (не рухів голови)
+    if !preset.ends_with("Fine")
+        && (preset.starts_with("Speed") || text(child(ch, "Group")) == "Speed")
+        && !["pan", "tilt", "move", "rot", "gobo", "prism", "wheel"].iter().any(|w| name.contains(w))
+    {
+        return "speed".into();
     }
     if preset.ends_with("Fine") || preset.starts_with("Position") || preset.starts_with("Speed") {
         return "zero".into();
@@ -528,6 +708,35 @@ fn qlc_wheel(ch: roxmltree::Node) -> Option<String> {
     wheel_role(slots)
 }
 
+/// Програми каналу QLC+ (групи «Effect» і «Colour»): назва — текст можливості.
+fn qlc_programs(ch: roxmltree::Node) -> Vec<Prog> {
+    let group = text(child(ch, "Group"));
+    if group != "Effect" && group != "Colour" {
+        return vec![];
+    }
+    ch.children()
+        .filter(|c| c.is_element() && c.tag_name().name() == "Capability")
+        .filter_map(|c| {
+            let num = |k: &str, d: i64| c.attribute(k).map_or(d, |v| v.trim().parse().unwrap_or(0));
+            let raw = c.text().unwrap_or("").trim();
+            if raw.is_empty() || NOT_PROGRAM.is_match(raw) || c.attribute("Preset") == Some("ShutterOpen") {
+                return None;
+            }
+            let v = (num("Min", 0) + num("Max", 255)) / 2;
+            let one = c.attribute("Res2").is_none();
+            let hex = c.attribute("Res1").or(c.attribute("Color")).and_then(hex).filter(|_| one);
+            let g = if group == "Colour" && (hex.is_some() || named_color(raw).is_some()) {
+                'c'
+            } else if sound(raw) {
+                's'
+            } else {
+                'e'
+            };
+            Some((v, g, hex, program_name(raw)))
+        })
+        .collect()
+}
+
 fn load_qlc(root: &Path) -> Vec<Fx> {
     let mut out = vec![];
     for path in glob2(root, "qxf") {
@@ -541,7 +750,9 @@ fn load_qlc(root: &Path) -> Vec<Fx> {
         let model = child(t, "Model").and_then(|n| n.text()).map(|s| s.trim().to_string()).unwrap_or(stem);
         let mut chans = std::collections::HashMap::new();
         for c in t.children().filter(|c| c.is_element() && c.tag_name().name() == "Channel") {
-            chans.insert(c.attribute("Name").unwrap_or("").to_string(), (qlc_role(c), qlc_wheel(c)));
+            let role = qlc_role(c);
+            let chan = Chan { wheel: qlc_wheel(c), progs: macro_role(&role, qlc_programs(c)), role };
+            chans.insert(c.attribute("Name").unwrap_or("").to_string(), chan);
         }
         let light = is_light(child(t, "Type").and_then(|n| n.text()).unwrap_or(""), &model);
         let mut modes: Modes = vec![];
@@ -558,7 +769,7 @@ fn load_qlc(root: &Path) -> Vec<Fx> {
                 .collect();
             items.sort();
             let roles = finish(
-                items.iter().map(|(_, n)| chans.get(n).cloned().unwrap_or(("zero".into(), None))).collect(),
+                items.iter().map(|(_, n)| chans.get(n).cloned().unwrap_or_else(|| Chan::new("zero".into()))).collect(),
                 light,
             );
             if !roles.is_empty() && usable(&roles) {
@@ -717,14 +928,14 @@ mod tests {
 
     #[test]
     fn color_control() {
-        let ch = |v: &[&str]| v.iter().map(|r| (r.to_string(), None)).collect::<Vec<Chan>>();
+        let ch = |v: &[&str]| v.iter().map(|r| Chan::new(r.to_string())).collect::<Vec<Chan>>();
         let wheel = wheel_role(vec![(0, 9, "ffffff".into()), (10, 19, "ff0000".into()), (20, 29, "000000".into())]);
         assert_eq!(wheel.as_deref(), Some("wheel:4=ffffff,14=ff0000"), "середина діапазону, без чорного");
         let mut head = ch(&["dim", "c", "m", "y", "w"]);
-        head.push(("zero".into(), wheel.clone()));
+        head.push(Chan { wheel: wheel.clone(), ..Chan::new("zero".into()) });
         assert_eq!(finish(head, true), ["dim", "c", "m", "y", "zero", "wheel:4=ffffff,14=ff0000"]);
         let mut led = ch(&["r", "g", "b", "c"]);
-        led.push(("zero".into(), wheel));
+        led.push(Chan { wheel, ..Chan::new("zero".into()) });
         assert_eq!(
             finish(led, true),
             ["r", "g", "b", "zero", "zero"],
@@ -733,6 +944,24 @@ mod tests {
         assert_eq!(finish(ch(&["dim", "dim"]), true), ["w", "w"], "диммерний блок — білі сегменти");
         assert_eq!(finish(ch(&["dim"]), false), ["dim"], "димова машина — не світло");
         assert!(!is_light("Hazer", "JEM K1"));
+        assert_eq!(program_name("Sound active program 3"), "Від звуку 3");
+        assert_eq!(program_name("ColorJump"), "Стрибок кольорів");
+        assert_eq!(program_name("Sound-active program"), "Від звуку");
+        assert_eq!(program_name("White 2"), "Білий 2");
+        assert_eq!(program_name("Congo Blue"), "Congo Blue", "назви фільтрів — як на приладі");
+        assert_eq!(program_name("Auto Show"), "Авто");
+        assert_eq!(program_name("Program Selection"), "Program Selection", "не номер — назва лишається");
+        let progs = vec![
+            (0, 'e', None, "Off".into()),
+            (60, 'c', Some("ff0000".into()), "Червоний".into()),
+            (120, 's', None, "Від звуку".into()),
+        ];
+        assert_eq!(macro_role("zero", progs.clone()).as_deref(), Some("macro:0;60:c:ff0000:Червоний;120:s::Від звуку"));
+        assert_eq!(macro_role("strobe", progs), None, "канал без значення «без програми» — не пресети");
+        let mut rgb = ch(&["r", "g", "b", "speed"]);
+        rgb.push(Chan { progs: Some("macro:0;1:e::А;2:e::Б".into()), ..Chan::new("zero".into()) });
+        assert_eq!(finish(rgb, true)[3..], ["speed", "macro:0;1:e::А;2:e::Б"]);
+        assert_eq!(finish(ch(&["r", "g", "b", "speed"]), true)[3], "zero", "швидкість без програм — нуль");
         assert_eq!(named_color("Congo Blue 181"), Some("3a00a8"));
     }
 

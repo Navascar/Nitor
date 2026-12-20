@@ -265,12 +265,48 @@ impl Fixture {
     }
 }
 
-/// Вбудована програма WASH 243: назва, група, початок і кінець DMX-діапазону.
+/// Вбудована програма приладу: назва, група, початок і кінець DMX-діапазону, колір (у колірних макросів).
+#[derive(Debug, Clone)]
 pub struct Program {
     pub name: String,
     pub group: &'static str,
     pub lo: u8,
     pub hi: u8,
+    pub rgb: Option<[u8; 3]>,
+}
+
+/// Канал програм `macro:НЕЙТРАЛЬ;V:g:RRGGBB:Назва;…` (g: c — колір, e — ефект, s — від звуку):
+/// значення «без програми» і програми каналу.
+pub fn macro_list(role: &str) -> Option<(u8, Vec<Program>)> {
+    let mut it = role.strip_prefix("macro:")?.split(';');
+    let neutral = it.next()?.parse().ok()?;
+    let list = it
+        .map(|e| {
+            let mut p = e.splitn(4, ':');
+            let v: u8 = p.next()?.parse().ok()?;
+            let group = match p.next()? {
+                "c" => "color",
+                "s" => "sound",
+                _ => "effect",
+            };
+            let hex = p.next()?;
+            let rgb = match hex {
+                "" => None,
+                h => {
+                    let c = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
+                    Some([(c >> 16) as u8, (c >> 8) as u8, c as u8])
+                }
+            };
+            Some(Program { name: p.next()?.into(), group, lo: v, hi: v, rgb })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!list.is_empty()).then_some((neutral, list))
+}
+
+/// Програми профілю: власні (усі канали `macro:…` по черзі) або стандартні WASH 243 (канал `macro`).
+pub fn presets_of(channels: &[String]) -> Vec<Program> {
+    let own: Vec<Program> = channels.iter().filter_map(|c| macro_list(c)).flat_map(|(_, l)| l).collect();
+    if own.is_empty() && channels.iter().any(|c| c == "macro") { programs().to_vec() } else { own }
 }
 
 /// Вбудовані програми WASH 243 (CH1 у режимі A001, CH3 у H001). 000–005 — «без ефекту».
@@ -278,7 +314,8 @@ pub fn programs() -> &'static [Program] {
     use std::sync::OnceLock;
     static P: OnceLock<Vec<Program>> = OnceLock::new();
     P.get_or_init(|| {
-        let p = |name: &str, group: &'static str, lo: u8, hi: u8| Program { name: name.into(), group, lo, hi };
+        let p =
+            |name: &str, group: &'static str, lo: u8, hi: u8| Program { name: name.into(), group, lo, hi, rgb: None };
         let mut v = vec![
             p("Червоний", "color", 6, 16),
             p("Зелений", "color", 17, 27),
@@ -320,7 +357,7 @@ pub fn preset_level(n: u8) -> Result<u8> {
 
 /// Пресети (вбудовані програми) — лише в профілів з каналом програми.
 pub fn has_presets(channels: &[String]) -> bool {
-    channels.iter().any(|c| c == "macro")
+    channels.iter().any(|c| c == "macro" || c.starts_with("macro:"))
 }
 
 /// Кількість сегментів = максимум повторів однієї колірної ролі.
@@ -379,7 +416,12 @@ pub fn validate_profile(channels: &[String]) -> Result<()> {
     }
     let bad: Vec<&str> = channels
         .iter()
-        .filter(|c| !ROLES.contains(&c.as_str()) && fixed_value(c).is_none() && wheel_slots(c).is_none())
+        .filter(|c| {
+            !ROLES.contains(&c.as_str())
+                && fixed_value(c).is_none()
+                && wheel_slots(c).is_none()
+                && macro_list(c).is_none()
+        })
         .map(|c| c.as_str())
         .collect();
     if !bad.is_empty() {
@@ -423,6 +465,8 @@ pub fn render_fixture(universe: &mut [u8], fx: &Fixture, channels: &[String], co
         [mix(c.r), mix(c.g), mix(c.b)]
     };
     let peak = rgb[0].max(rgb[1]).max(rgb[2]);
+    // номер першої програми поточного каналу `macro:…` у спільному списку пресетів приладу
+    let mut first_prog = 0;
     for (i, role) in channels.iter().enumerate() {
         let ch = base + i;
         if ch >= universe.len() {
@@ -449,6 +493,13 @@ pub fn render_fixture(universe: &mut [u8], fx: &Fixture, channels: &[String], co
                     } else {
                         255.0 - rgb[k] * scale
                     }
+                }
+                _ if role.starts_with("macro:") => {
+                    let (neutral, list) = macro_list(role).unwrap_or((0, vec![]));
+                    let here =
+                        fx.preset.filter(|_| master > 0.0).and_then(|n| (n as usize).checked_sub(first_prog + 1));
+                    first_prog += list.len();
+                    here.and_then(|k| list.get(k)).map_or(neutral, |p| p.lo) as f64
                 }
                 _ if role.starts_with("wheel:") => {
                     // поруч із CMY колесо стоїть на білому: фарбують фільтри
@@ -539,6 +590,30 @@ mod tests {
         assert_eq!(&u[..2], &[200, 20], "синій слот, яскравість — у диммер");
         assert_eq!(draw(&["dim", wheel], Color::rgb(255.0, 200.0, 0.0))[1], 30, "найближчий — жовтий");
         assert_eq!(draw(&["c", "m", "y"], Color::rgb(255.0, 0.0, 0.0))[..3], [0, 255, 255], "без диммера");
+    }
+
+    #[test]
+    fn own_presets() {
+        let ch =
+            roles(&["r", "g", "b", "macro:10;20:c:ff0000:Червоний;30:e::Авто 1", "speed", "macro:0;200:s::Від звуку"]);
+        assert!(validate_profile(&ch).is_ok() && has_presets(&ch));
+        let p = presets_of(&ch);
+        assert_eq!(p.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Червоний", "Авто 1", "Від звуку"]);
+        assert_eq!((p[0].group, p[0].rgb, p[2].group), ("color", Some([255, 0, 0]), "sound"));
+        let mut f = fx(1, "x");
+        let draw = |f: &Fixture, master: f64| {
+            let mut u = [0u8; 6];
+            render_fixture(&mut u, f, &ch, &[Color::rgb(0.0, 0.0, 0.0)], master);
+            [u[3], u[5]]
+        };
+        assert_eq!(draw(&f, 1.0), [10, 0], "без пресета — нейтральні значення");
+        f.preset = Some(2);
+        assert_eq!(draw(&f, 1.0), [30, 0]);
+        f.preset = Some(3);
+        assert_eq!(draw(&f, 1.0), [10, 200], "програма другого каналу");
+        assert_eq!(draw(&f, 0.0), [10, 0], "блекаут вимикає програму");
+        assert!(macro_list("macro:0;x:e::А").is_none());
+        assert_eq!(presets_of(&roles(&["macro"])).len(), preset_count() as usize, "стандартні програми WASH 243");
     }
 
     #[test]

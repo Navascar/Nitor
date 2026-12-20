@@ -6,7 +6,7 @@ use egui::{
 };
 use nitor_core::color::{hsv_to_rgb, rgb_to_hsv};
 use nitor_core::engine::{ColorValues, EffectPatch};
-use nitor_core::fixtures::programs;
+use nitor_core::fixtures::presets_of;
 use nitor_core::screen::{RECT_SIZE, ScreenSync};
 use nitor_core::{Command, EffectKind, Rgb};
 
@@ -1537,7 +1537,7 @@ impl App {
         let second = if selected { TEXT.lerp_to_gamma(ACCENT, 0.35) } else { MUTED };
         text(&format!("DMX {}–{}", f.address, end), font(FS_SM), second, &mut lamp_bottom);
         let badge = if let Some(n) = f.preset {
-            programs().get(n as usize - 1).map_or(format!("Пресет {n}"), |p| p.name.clone())
+            presets_of(self.v.channels(f)).get(n as usize - 1).map_or(format!("Пресет {n}"), |p| p.name.clone())
         } else if eff_ids.contains(&f.id) {
             self.v.show.effect.kind.label().to_string()
         } else {
@@ -1626,7 +1626,7 @@ impl App {
                 ui,
                 "grid",
                 "Пресети недоступні в цьому режимі",
-                "Вбудовані програми працюють лише в деяких режимах DMX (у WASH 243 — H001 і A001). Двічі клацніть прилад і натисніть «Змінити режим». Режим на самому приладі теж має бути таким самим.",
+                "Вбудовані програми працюють лише в деяких режимах DMX. Двічі клацніть прилад і натисніть «Змінити режим». Режим на самому приладі теж має бути таким самим.",
             );
         } else {
             self.presets_pane(ui, &targets);
@@ -1747,6 +1747,17 @@ impl App {
 
     fn presets_pane(&mut self, ui: &mut Ui, targets: &[String]) {
         let groups = [("color", "Кольори"), ("effect", "Ефекти"), ("gradient", "Градієнти"), ("sound", "Звук")];
+        // у різних моделей різні програми: показуємо програми першого приладу, діють вони на прилади з таким самим списком
+        let list_of = |id: &String| self.v.fixture(id).map(|f| presets_of(self.v.channels(f))).unwrap_or_default();
+        let progs = targets.first().map(list_of).unwrap_or_default();
+        let names = |l: &[nitor_core::fixtures::Program]| l.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        let targets: Vec<String> = targets.iter().filter(|id| names(&list_of(id)) == names(&progs)).cloned().collect();
+        let targets = &targets[..];
+        // стандартні програми WASH 243 мають короткі підписи «1…9»; власні програми моделі — повні назви
+        let wash = targets
+            .first()
+            .and_then(|id| self.v.fixture(id))
+            .is_some_and(|f| !self.v.channels(f).iter().any(|c| c.starts_with("macro:")));
         let fx: Vec<nitor_core::Fixture> = targets.iter().filter_map(|id| self.v.fixture(id).cloned()).collect();
         let mut used = std::collections::HashMap::new();
         for f in &fx {
@@ -1754,7 +1765,6 @@ impl App {
                 *used.entry(p).or_insert(0usize) += 1;
             }
         }
-        let progs = programs();
         let mut first = true;
         for (group, title) in groups {
             let list: Vec<(usize, &nitor_core::fixtures::Program)> =
@@ -1768,7 +1778,8 @@ impl App {
             first = false;
             ui.label(widgets::muted(title));
             let w = ui.available_width();
-            let cols = if group == "effect" { 9 } else { (((w + S2) / (96.0 + S2)).floor() as usize).max(1) };
+            let min_w = if wash { 96.0 } else { 128.0 };
+            let cols = if wash && group == "effect" { 9 } else { (((w + S2) / (min_w + S2)).floor() as usize).max(1) };
             let cw = (w - S2 * (cols as f32 - 1.0)) / cols as f32;
             let rows = list.len().div_ceil(cols);
             let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (CONTROL_H + S2) - S2), Sense::hover());
@@ -1781,9 +1792,11 @@ impl App {
                     ),
                     vec2(cw, CONTROL_H),
                 );
-                let resp = ui
-                    .interact(r, Id::new(("prog", n)), Sense::click())
-                    .on_hover_text(format!("{}, DMX {}–{}", p.name, p.lo, p.hi));
+                let resp = ui.interact(r, Id::new(("prog", n)), Sense::click()).on_hover_text(if p.lo == p.hi {
+                    format!("{}, DMX {}", p.name, p.lo)
+                } else {
+                    format!("{}, DMX {}–{}", p.name, p.lo, p.hi)
+                });
                 let c = used.get(&n).copied().unwrap_or(0);
                 let (fill, stroke, fg) = if c > 0 && c == fx.len() {
                     (ACCENT_STRONG, ACCENT_STRONG, WHITE)
@@ -1797,20 +1810,23 @@ impl App {
                 let painter = ui.painter();
                 painter.rect(r, radius(R_MD), fill, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
                 let label = match group {
-                    "effect" => p.name.replace("Ефект ", ""),
+                    "effect" if wash => p.name.replace("Ефект ", ""),
                     "gradient" => p.name.replace(" градієнт", ""),
                     _ => p.name.clone(),
                 };
                 let sw = program_swatch(p);
-                let tw = widgets::text_width(ui, &label, font(FS_SM));
-                let total = tw + if sw.is_some() { 12.0 + S2 } else { 0.0 };
-                let mut x = r.center().x - total / 2.0;
+                let sw_w = if sw.is_some() { 12.0 + S2 } else { 0.0 };
+                // довга назва обрізається трикрапкою; повна — у підказці
+                let mut job = egui::text::LayoutJob::simple_singleline(label, font(FS_SM), fg);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 2.0 * S2 - sw_w);
+                let galley = ui.fonts(|f| f.layout_job(job));
+                let mut x = r.center().x - (galley.size().x + sw_w) / 2.0;
                 if let Some(sw) = sw {
                     let sr = Rect::from_center_size(pos2(x + 6.0, r.center().y), vec2(12.0, 12.0));
                     paint_swatch(painter, sr, sw, p.group == "gradient");
-                    x += 12.0 + S2;
+                    x += sw_w;
                 }
-                painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, font(FS_SM), fg);
+                painter.galley(pos2(x, r.center().y - galley.size().y / 2.0), galley, fg);
                 if resp.clicked() {
                     self.send(Command::Preset { ids: targets.to_vec(), n: Some(Some(n)), speed: None });
                 }
@@ -3071,6 +3087,9 @@ fn program_swatch(p: &nitor_core::fixtures::Program) -> Option<Swatch> {
         ("Блакитний", Color32::from_rgb(0x00, 0xd0, 0xff)),
         ("Білий", Color32::WHITE),
     ];
+    if let Some([r, g, b]) = p.rgb {
+        return Some(Swatch::Solid(Color32::from_rgb(r, g, b)));
+    }
     if p.name.starts_with("Круговий") {
         return Some(Swatch::Rainbow);
     }

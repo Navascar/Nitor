@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::effects::Effect;
 use crate::engine::{Engine, ProfileSpec, Scene, SceneState};
-use crate::fixtures::{Fixture, Model, preset_count, validate_profile};
+use crate::fixtures::{Fixture, Model, validate_profile};
 use crate::{DMX_CHANNELS, Result, VERSION, bail, err};
 
 pub const SCENE_FORMAT: &str = "nitor-scene";
@@ -69,7 +69,7 @@ fn scene_state(v: &Value, segments: usize) -> SceneState {
             .collect::<Vec<_>>()
     });
     let segs = segs.filter(|s| s.iter().any(Option::is_some));
-    let preset = v.get("preset").and_then(Value::as_u64).filter(|p| (1..=preset_count() as u64).contains(p));
+    let preset = v.get("preset").and_then(Value::as_u64).filter(|p| (1..=255).contains(p)); // чи є такий пресет у приладу — перевіряє рушій
     SceneState {
         r: g("r", 0),
         g: g("g", 0),

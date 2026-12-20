@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Engine, Prefs, Scene, StaticColor, check_hotkeys, default_static_colors};
-use crate::fixtures::{Fixture, Profiles, default_profiles, has_presets, preset_count};
+use crate::fixtures::{Fixture, Profiles, default_profiles, presets_of};
 use crate::library::{RECENT_LIMIT, Recent};
 use crate::outputs::OutputConfig;
 use crate::{Result, bail};
@@ -150,8 +150,8 @@ impl Engine {
         let profiles = self.show.profiles.clone();
         for f in &mut self.show.fixtures {
             f.model = f.model.take().and_then(crate::Model::valid);
-            let presets_ok = profiles.get(&f.profile).is_some_and(|c| has_presets(c));
-            if f.preset.is_some_and(|p| !(1..=preset_count()).contains(&p) || !presets_ok) {
+            let count = profiles.get(&f.profile).map_or(0, |c| presets_of(c).len());
+            if f.preset.is_some_and(|p| !(1..=count).contains(&(p as usize))) {
                 f.preset = None;
             }
         }

@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects::{Effect, EffectKind, PALETTE_MAX, SPEED_MAX, SPEED_MIN, beat_pulse, effect_color};
 use crate::fixtures::{
-    Color, Fixture, Model, Profiles, Segs, default_profiles, find_overlaps, has_presets, model_profiles, preset_count,
-    preset_level, programs, render_fixture, segment_count, validate_fixture, validate_profile,
+    Color, Fixture, Model, Profiles, Segs, default_profiles, find_overlaps, has_presets, model_profiles, presets_of,
+    render_fixture, segment_count, validate_fixture, validate_profile,
 };
 use crate::library::{RECENT_LIMIT, Recent};
 use crate::outputs::OutputConfig;
@@ -1368,9 +1368,6 @@ impl Engine {
     }
 
     fn preset(&mut self, ids: &[String], n: Option<Option<u8>>, speed: Option<u8>) -> Result<()> {
-        if let Some(Some(n)) = n {
-            preset_level(n)?; // перевірка діапазону
-        }
         let (whole, segs) = self.resolve(ids);
         let mut targets: Vec<usize> = vec![];
         for i in whole.into_iter().chain(segs.into_iter().map(|s| s.0)) {
@@ -1383,6 +1380,13 @@ impl Engine {
         }
         if targets.is_empty() {
             bail!("Пресети доступні лише приладам з каналом програми");
+        }
+        // у кожного приладу свій список програм: номер має бути в ньому
+        if let Some(Some(n)) = n {
+            targets.retain(|&i| n >= 1 && n as usize <= presets_of(self.channels(&self.show.fixtures[i])).len());
+            if targets.is_empty() {
+                bail!("пресета {n} немає у вибраних приладів");
+            }
         }
         self.fade = None;
         for &i in &targets {
@@ -1662,6 +1666,7 @@ impl Engine {
         for (fid, start, end) in targets {
             let Ok(i) = self.fx_index(fid) else { continue };
             let n = self.segments(&self.show.fixtures[i]);
+            let count = presets_of(self.channels(&self.show.fixtures[i])).len() as u8;
             let f = &mut self.show.fixtures[i];
             for key in STATE_KEYS {
                 let (a, b) = (start.get(key) as f64, end.get(key) as f64);
@@ -1669,7 +1674,7 @@ impl Engine {
             }
             if k >= 1.0 {
                 f.segs = end.segs.clone();
-                f.preset = end.preset.filter(|p| (1..=preset_count()).contains(p));
+                f.preset = end.preset.filter(|p| (1..=count).contains(p));
                 f.speed = end.speed;
             } else if start.segs.is_some() || end.segs.is_some() {
                 let (s0, s1) = (start.seg_rgbs(n), end.seg_rgbs(n));
@@ -1795,7 +1800,6 @@ impl Engine {
         }
         let level = self.light_level(now);
         let master = level * self.show.master as f64 / 255.0;
-        let programs = programs();
         for fx in &self.show.fixtures {
             let Some(channels) = self.show.profiles.get(&fx.profile) else { continue };
             // «Спалах» перекриває стан приладу, ефект і майстер (але не Blackout)
@@ -1827,7 +1831,7 @@ impl Engine {
                 // профіль з каналом програми (A001 / H001): програма — у свій канал
                 let colors: Vec<Color> = (0..n_seg).map(|k| fx.seg_color(k)).collect();
                 render_fixture(&mut uni, fx, channels, &colors, master);
-                let rgb = programs.get(p as usize - 1).map_or([200, 200, 200], program_rgb);
+                let rgb = presets_of(channels).get(p as usize - 1).map_or([200, 200, 200], program_rgb);
                 let lvl = if channels.iter().any(|c| c == "dim") { fx.dimmer as f64 / 255.0 } else { 1.0 } * master;
                 let px = [
                     (rgb[0] as f64 * lvl).round_ties_even() as u8,
@@ -1881,6 +1885,9 @@ fn program_rgb(p: &crate::fixtures::Program) -> [u8; 3] {
         ("Блакитний", [0, 220, 255]),
         ("Білий", [255, 255, 255]),
     ];
+    if let Some(rgb) = p.rgb {
+        return rgb;
+    }
     for (key, rgb) in COLORS {
         if p.name.starts_with(key) {
             return rgb;

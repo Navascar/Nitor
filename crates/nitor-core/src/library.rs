@@ -322,7 +322,15 @@ mod tests {
         assert!(hits.iter().any(|f| f.n == "LPC-007"), "та сама таблиця, що в Betopper");
         let own = hits.iter().find(|f| f.m == NO_MAKER).unwrap();
         let lpc = find("Betopper", "LPC-007").unwrap();
-        assert_eq!(own.modes[0].channels(), lpc.mode("7 Channel").unwrap().channels(), "як у посібнику Betopper");
+        // програми в безіменних приладів різні, тож їхні канали лишаються на нулі
+        let lpc: Vec<&str> = lpc
+            .mode("7 Channel")
+            .unwrap()
+            .channels()
+            .iter()
+            .map(|c| if c.starts_with("macro:") || c == "speed" { "zero" } else { c.as_str() })
+            .collect();
+        assert_eq!(own.modes[0].channels(), lpc, "як у посібнику Betopper");
         assert!(!search("power light", 10, "par", 0, &[]).is_empty());
         assert_eq!(title(&own.m, &own.n), own.n, "виробник не показується");
         assert!(find(OLD_NO_MAKER, &own.n).is_some(), "старі збереження знаходять модель");
