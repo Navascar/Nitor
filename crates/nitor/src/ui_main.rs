@@ -1088,8 +1088,8 @@ impl App {
                 vec2(tw * span + S2 * (span - 1.0), th)
             })
             .collect();
-        // екран «Кольору з екрана» — на плані, лише поки режим увімкнено
-        let scr = self.v.screen.rect.filter(|_| self.v.screen.on);
+        // екран на плані — незалежно від того, чи працює «Колір з екрана»
+        let scr = self.v.screen.rect;
         // ще не розставлені прилади стоять рядами під розставленими
         let mut y0 = fixtures
             .iter()
@@ -1126,7 +1126,7 @@ impl App {
                 }
             }
         });
-        if self.v.screen.on {
+        {
             ui.add_space(S1);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = S1;
@@ -1413,7 +1413,11 @@ impl App {
         self.tile_rects.push((f.id.clone(), rect));
         // заблокована на плані плитка вибирається, але не перетягується
         let sense = if drag && !f.locked { Sense::click_and_drag() } else { Sense::click() };
-        let resp = ui.interact(rect, id, sense).on_hover_text(&f.profile);
+        let tip = match copy {
+            Some(_) => format!("{}\nДублікат на плані: ті самі канали DMX", f.profile),
+            None => f.profile.clone(),
+        };
+        let resp = ui.interact(rect, id, sense).on_hover_text(tip);
         let selected = self.sel.contains(&f.id);
         let p = ui.painter().clone();
         // плитка піднімається на 2 px під мишею й світлішає; рамка — лише у вибраної
@@ -1427,7 +1431,8 @@ impl App {
         }
         let end_addr = self.v.end(f);
         let lock = if drag && f.locked { ", заблоковано на плані" } else { "" };
-        let label = format!("{}, DMX {}–{}{lock}", f.name, f.address, end_addr);
+        let dup = if copy.is_some() { ", дублікат" } else { "" };
+        let label = format!("{}, DMX {}–{}{dup}{lock}", f.name, f.address, end_addr);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &label));
         // смуга LED-бару (і бар в режимі з одним сегментом) чи кругла лампа
         let n = self.v.bar_cells(f);
@@ -1545,6 +1550,11 @@ impl App {
         if drag && f.locked {
             let r = Rect::from_min_size(pos2(inner.left(), rect.bottom() - S1 - 14.0), vec2(14.0, 14.0));
             nitor_ui::icons::image("lock", 14.0, MUTED).paint_at(ui, r);
+        }
+        // дублікат (та сама адреса DMX) — значок копії в правому нижньому куті
+        if copy.is_some() {
+            let r = Rect::from_min_size(pos2(inner.right() - 14.0, rect.bottom() - S1 - 14.0), vec2(14.0, 14.0));
+            nitor_ui::icons::image("copy", 14.0, MUTED).paint_at(ui, r);
         }
         if let Some(r) = scr_btn {
             let on = !self.v.screen.skip.contains(&f.id);

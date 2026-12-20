@@ -174,7 +174,7 @@ impl App {
             more.push([x + 4, y + 4]);
             m.push(item(
                 "plus",
-                "Дублювати на плані (ті самі канали)",
+                "Дублювати на плані",
                 Act::Cmd(Command::PlaceCopies { id: fid.clone(), copies: more }),
             ));
             if let Some(k) = copy.filter(|k| *k < f.copies.len()) {
@@ -336,7 +336,7 @@ impl App {
         })];
         if let Some(n) = name {
             let label = if fade > 0.0 {
-                format!("Викликати (перехід {} с)", fmt_num(fade))
+                format!("Викликати з переходом {} с", fmt_num(fade))
             } else {
                 "Викликати".into()
             };

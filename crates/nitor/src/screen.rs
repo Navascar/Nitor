@@ -58,7 +58,7 @@ impl Drop for Capture {
     fn drop(&mut self) {
         #[cfg(windows)]
         if let Some(c) = self.control.take() {
-            let _ = c.stop();
+            c.stop();
         }
     }
 }
@@ -99,7 +99,28 @@ mod imp {
     use crate::core::Core;
 
     type Error = Box<dyn std::error::Error + Send + Sync>;
-    pub type Control = CaptureControl<Handler, Error>;
+
+    /// Windows Graphics Capture або, якщо відеокарта її не тягне, GDI.
+    pub enum Control {
+        Wgc(CaptureControl<Handler, Error>),
+        Gdi(super::gdi::Gdi),
+    }
+
+    impl Control {
+        pub fn is_finished(&self) -> bool {
+            match self {
+                Control::Wgc(c) => c.is_finished(),
+                Control::Gdi(g) => g.is_finished(),
+            }
+        }
+
+        pub fn stop(self) {
+            match self {
+                Control::Wgc(c) => drop(c.stop()),
+                Control::Gdi(g) => g.stop(),
+            }
+        }
+    }
 
     pub struct Handler {
         core: Core,
@@ -148,18 +169,114 @@ mod imp {
             )
         };
         // без курсора й жовтої рамки захоплення: ніякої позначки на екрані. Windows 10 рамку прибрати
-        // не дозволяє, тому там — пояснення замість рамки
-        Handler::start_free_threaded(settings(
-            pick()?,
+        // не дозволяє, а старі відеокарти, віртуальні машини й віддалений робочий стіл не мають Direct3D 11 —
+        // тоді знімаємо екран через GDI (повільніше, але працює всюди)
+        let m = pick()?;
+        match Handler::start_free_threaded(settings(
+            m,
             CursorCaptureSettings::WithoutCursor,
             DrawBorderSettings::WithoutBorder,
-        ))
-        .map_err(|e| match e {
-            windows_capture::capture::GraphicsCaptureApiError::GraphicsCaptureApiError(
-                windows_capture::graphics_capture_api::Error::BorderConfigUnsupported,
-            ) => "потрібна Windows 11 (Windows 10 малює жовту рамку навколо екрана)".into(),
-            e => e.to_string(),
-        })
-        .map_err(|e| format!("не вдалося захопити екран: {e}"))
+        )) {
+            Ok(c) => Ok(Control::Wgc(c)),
+            Err(e) => {
+                log::warn!("Колір з екрана: Windows Graphics Capture недоступне ({e}), знімаю через GDI");
+                super::gdi::start(core, m.as_raw_hmonitor())
+                    .map(Control::Gdi)
+                    .map_err(|g| format!("не вдалося захопити екран: {e}; {g}"))
+            }
+        }
+    }
+}
+
+/// Запасне захоплення через GDI: екран зменшується `StretchBlt` одразу до малого кадру.
+#[cfg(windows)]
+mod gdi {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread::JoinHandle;
+
+    use nitor_core::Command;
+    use nitor_core::screen::{FRAME_H, FRAME_W, shrink};
+    use windows_sys::Win32::Graphics::Gdi::*;
+
+    use crate::core::Core;
+
+    /// Розмір проміжного кадру: `shrink` бере по 4×4 точки на клітинку.
+    const W: i32 = (FRAME_W * 4) as i32;
+    const H: i32 = (FRAME_H * 4) as i32;
+
+    pub struct Gdi {
+        stop: Arc<AtomicBool>,
+        thread: JoinHandle<()>,
+    }
+
+    impl Gdi {
+        pub fn is_finished(&self) -> bool {
+            self.thread.is_finished()
+        }
+
+        pub fn stop(self) {
+            self.stop.store(true, Ordering::Relaxed);
+            let _ = self.thread.join();
+        }
+    }
+
+    fn rect(mon: HMONITOR) -> Option<windows_sys::Win32::Foundation::RECT> {
+        let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        (unsafe { GetMonitorInfoW(mon, &mut mi) } != 0).then_some(mi.rcMonitor)
+    }
+
+    pub fn start(core: Core, mon: *mut std::ffi::c_void) -> Result<Gdi, String> {
+        rect(mon as HMONITOR).ok_or("монітор не знайдено")?;
+        // HMONITOR — ручка на весь сеанс, не вказівник на пам'ять: у потік передається як число
+        let mon = mon as usize;
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let thread = std::thread::spawn(move || unsafe {
+            let mon = mon as HMONITOR;
+            let screen = GetDC(std::ptr::null_mut());
+            let mem = CreateCompatibleDC(screen);
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = W;
+            bmi.bmiHeader.biHeight = -H; // рядки згори вниз
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            let mut bits = std::ptr::null_mut();
+            let bmp = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+            if screen.is_null() || mem.is_null() || bmp.is_null() {
+                log::warn!("Колір з екрана: GDI недоступний");
+            } else {
+                let old = SelectObject(mem, bmp);
+                // HALFTONE усереднює точки під час зменшення, а не викидає їх
+                SetStretchBltMode(mem, HALFTONE);
+                SetBrushOrgEx(mem, 0, 0, std::ptr::null_mut());
+                while !flag.load(Ordering::Relaxed) {
+                    let Some(r) = rect(mon) else { break };
+                    let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+                    // невдача (екран блокування, запит UAC) — пропускаємо кадр
+                    if StretchBlt(mem, 0, 0, W, H, screen, r.left, r.top, sw, sh, SRCCOPY) != 0 {
+                        let mut px = std::slice::from_raw_parts(bits as *const u8, (W * H * 4) as usize).to_vec();
+                        px.chunks_exact_mut(4).for_each(|p| p.swap(0, 2)); // BGRA → RGBA
+                        if let Some(small) = shrink(&px, W as usize, H as usize, W as usize * 4) {
+                            let _ = core.send(Command::ScreenFrame(Arc::new(small)));
+                        }
+                    }
+                    std::thread::sleep(super::INTERVAL);
+                }
+                SelectObject(mem, old);
+            }
+            if !bmp.is_null() {
+                DeleteObject(bmp);
+            }
+            if !mem.is_null() {
+                DeleteDC(mem);
+            }
+            if !screen.is_null() {
+                ReleaseDC(std::ptr::null_mut(), screen);
+            }
+        });
+        Ok(Gdi { stop, thread })
     }
 }

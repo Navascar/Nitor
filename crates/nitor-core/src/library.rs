@@ -142,10 +142,11 @@ fn library() -> &'static Library {
     })
 }
 
-/// Виробник безіменних копій: лишається ключем у збережених налаштуваннях, але не показується.
-pub const NO_MAKER: &str = "Китайська копія";
+/// Виробник безіменних приладів: ключ у збережених налаштуваннях, не показується.
+pub const NO_MAKER: &str = "Без виробника";
+const OLD_NO_MAKER: &str = "Китайська копія";
 
-/// Виробник для показу (у безіменних копій — порожньо).
+/// Виробник для показу (у безіменних приладів — порожньо).
 pub fn maker(m: &str) -> &str {
     if m == NO_MAKER { "" } else { m }
 }
@@ -155,10 +156,10 @@ pub fn title(m: &str, n: &str) -> String {
     if maker(m).is_empty() { n.to_string() } else { format!("{m} {n}") }
 }
 
-/// Безіменні китайські копії (продаються під різними назвами, напр. «Power Light 5433»).
+/// Безіменні прилади (продаються під різними назвами, напр. «Power Light 5433»).
 /// Таблиця каналів — як у Betopper LPC007/LPC008 (посібник виробника): меню A001 — 7 кан.
 /// (1 яскравість, 2–4 RGB, 5 строб, 6 вибір режиму: 0–50 — колір з DMX, 7 швидкість), d001 — 3 кан. RGB.
-// shortcut: програми й швидкість тримаються на 0 (у копій різні таблиці програм), якщо попросять — окремі пресети
+// shortcut: програми й швидкість тримаються на 0 (у таких приладів різні таблиці програм), якщо попросять — окремі пресети
 fn clones() -> Vec<LibModel> {
     let r = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let par = |n: &str| LibModel {
@@ -193,6 +194,8 @@ pub fn total() -> usize {
 /// Модель за виробником і назвою.
 pub fn find(maker: &str, name: &str) -> Option<&'static LibModel> {
     let l = library();
+    // до 2.5.1 включно безіменні прилади зберігалися під іншим ключем виробника
+    let maker = if maker == OLD_NO_MAKER { NO_MAKER } else { maker };
     l.by_key.get(&(maker.to_string(), name.to_string())).map(|&i| &l.models[i])
 }
 
@@ -201,12 +204,12 @@ fn alias(maker: &str) -> &'static str {
     MAKER_ALIASES.iter().find(|(k, _)| *k == low).map_or("", |(_, v)| v)
 }
 
-/// Що пишуть на коробках китайських копій — щоб пошук знаходив відповідну модель бібліотеки.
+/// Що пишуть на коробках безіменних приладів — щоб пошук знаходив відповідну модель бібліотеки.
 const TAGS: [(&str, &str, &str); 4] = [
     ("Betopper", "LPC-007", "lpc007 lpc008 54x3 5433 54x1.5"),
     ("Shehds", "LED Flat Par 54x3W", "5433"),
     ("Eyourlife", "LED RGBW 54x3 Par64", "54x3w gohyo coidak gbgs"),
-    ("Китайська копія", "LED PAR 54x3 Вт RGB (5433, Power Light)", "54x3w powerlight"),
+    (NO_MAKER, "LED PAR 54x3 Вт RGB (5433, Power Light)", "54x3w powerlight"),
 ];
 
 fn matches(fx: &LibModel, words: &[String]) -> bool {
@@ -313,15 +316,15 @@ mod tests {
     }
 
     #[test]
-    fn chinese_clones_are_found() {
+    fn generic_pars_are_found() {
         let hits = search("5433", 10, "", 0, &[]);
-        assert!(hits.iter().any(|f| f.m == "Китайська копія"));
+        assert!(hits.iter().any(|f| f.m == NO_MAKER));
         assert!(hits.iter().any(|f| f.n == "LPC-007"), "та сама таблиця, що в Betopper");
-        let own = hits.iter().find(|f| f.m == "Китайська копія").unwrap();
+        let own = hits.iter().find(|f| f.m == NO_MAKER).unwrap();
         let lpc = find("Betopper", "LPC-007").unwrap();
         assert_eq!(own.modes[0].channels(), lpc.mode("7 Channel").unwrap().channels(), "як у посібнику Betopper");
         assert!(!search("power light", 10, "par", 0, &[]).is_empty());
-        assert!(!search("китайська", 10, "", 0, &[]).is_empty());
-        assert_eq!(title(&own.m, &own.n), own.n, "виробник копій не показується");
+        assert_eq!(title(&own.m, &own.n), own.n, "виробник не показується");
+        assert!(find(OLD_NO_MAKER, &own.n).is_some(), "старі збереження знаходять модель");
     }
 }
