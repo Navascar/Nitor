@@ -1459,6 +1459,10 @@ impl App {
             return false;
         };
         let url = format!("http://{ip}:{}/", srv.port);
+        ui.label(widgets::muted(
+            "PIN передається мережею без шифрування. Користуйтеся окремою Wi-Fi для світла, а не гостьовою.",
+        ));
+        ui.add_space(S3);
         ui.label(RichText::new("Відкрийте на телефоні:").size(FS_MD));
         // адреса — звичайним текстом (синій лише для дій), поруч кнопка копіювання
         ui.horizontal(|ui| {
@@ -1503,6 +1507,19 @@ impl App {
                 self.send(Command::SetOs2l(on.then_some(port as u16)));
             }
         });
+        if on {
+            ui.add_space(S2);
+            let mut lan = self.v.os2l_lan;
+            if widgets::switch(ui, &mut lan, "Приймати з інших комп'ютерів у мережі").changed()
+            {
+                self.send(Command::SetOs2lLan(lan));
+            }
+            ui.label(widgets::muted(
+                "Потрібно, лише якщо VirtualDJ працює не на цьому комп'ютері. Пароля в OS2L немає: будь-хто \
+                 в тій самій мережі зможе вмикати сцени.",
+            ));
+            ui.add_space(S2);
+        }
         if let Some((p, e)) = &self.os2l_error {
             ui.label(widgets::muted(format!("Порт {p}: {e}")));
         } else if self.os2l.is_some() {

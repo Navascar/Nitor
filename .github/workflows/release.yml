@@ -1,4 +1,4 @@
-# Push у main з новою версією в Cargo.toml (workspace) — збірка й реліз без попередніх тестів,
+# Push у main з новою версією в Cargo.toml (workspace) — збірка без попередніх тестів, а далі підпис і реліз,
 # щойно власник підтвердить його в environment `release` (Actions → запуск → Review deployments).
 # Тести (fmt, clippy, test) — лише вручну: Actions → Tests & Release → Run workflow.
 # Програма Nitor бачить новий реліз і пропонує користувачу оновитися (завантажує Nitor-Setup.exe).
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -53,14 +53,16 @@ jobs:
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           if git rev-parse "v$VER" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
 
-  release:
+  # збірка запускає код сторонніх крейтів (build.rs, макроси), тому йде без секретів і без прав на запис:
+  # ключ підпису з'являється лише на іншій машині, у job `release`
+  build:
     needs: version
     if: needs.version.outputs.exists == 'false'
     runs-on: windows-latest
-    # чекає підтвердження власника; NITOR_SIGN_KEY — секрет цього environment, а не репозиторію
-    environment: release
+    permissions:
+      contents: read
     steps:
-      # дії прив'язані до комітів, а не тегів: підмінений тег не дістане NITOR_SIGN_KEY; кешу тут немає з тієї ж причини
+      # дії прив'язані до комітів, а не тегів; кешу тут немає, щоб інший запуск не підклав свого в реліз
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -68,12 +70,36 @@ jobs:
       - name: Збірка nitor.exe і Nitor-Setup.exe
         shell: pwsh
         run: |
-          cargo build --release -p nitor
+          cargo build --locked --release -p nitor
           if ($LASTEXITCODE) { exit 1 }
           $env:NITOR_APP_EXE = "$pwd\target\release\nitor.exe"
-          cargo build --release -p nitor-setup
+          cargo build --locked --release -p nitor-setup
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target\release\Nitor-Setup.exe Nitor-Setup.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Nitor-Setup
+          path: Nitor-Setup.exe
+          if-no-files-found: error
+          # підтвердження може чекати до 30 днів
+          retention-days: 30
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    # чекає підтвердження власника; NITOR_SIGN_KEY — секрет цього environment, а не репозиторію
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Зібраний Nitor-Setup.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name Nitor-Setup
       # Програма запускає оновлення лише з дійсним підписом. Без секрету чи з чужим ключем реліз не виходить.
       - name: Підпис Nitor-Setup.exe
         shell: bash
@@ -89,8 +115,9 @@ jobs:
           openssl pkey -in key.pem -noout 2>/dev/null ||
             { echo "::error::NITOR_SIGN_KEY — не секретний ключ: вставте весь вміст nitor-sign.pem"; exit 1; }
           PUB=$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \r\n')
-          [ "$PUB" = "$(tr -d ' \r\n' < assets/update-key.hex)" ] ||
-            { echo "::error::NITOR_SIGN_KEY не збігається з assets/update-key.hex"; exit 1; }
+          # у файлі може бути й запасний ключ — другим рядком
+          [ -n "$PUB" ] && tr -d ' \r' < assets/update-key.hex | grep -qxF "$PUB" ||
+            { echo "::error::NITOR_SIGN_KEY немає в assets/update-key.hex"; exit 1; }
           openssl dgst -sha256 -binary Nitor-Setup.exe > setup.sha256
           openssl pkeyutl -sign -inkey key.pem -rawin -in setup.sha256 -out Nitor-Setup.exe.sig
           [ "$(wc -c < Nitor-Setup.exe.sig)" -eq 64 ] || { echo "::error::Підпис не створено"; exit 1; }
@@ -102,9 +129,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.version.outputs.version }}
         run: |
           # --target: поки реліз чекав підтвердження, main міг піти далі
-          NOTES=$(awk -v v="## ${{ needs.version.outputs.version }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
-          [ -z "$NOTES" ] && NOTES="Nitor ${{ needs.version.outputs.version }}"
-          gh release create "v${{ needs.version.outputs.version }}" Nitor-Setup.exe Nitor-Setup.exe.sig Nitor-Setup.exe.vsig \
-            --target "$GITHUB_SHA" --title "Nitor ${{ needs.version.outputs.version }}" --notes "$NOTES"
+          NOTES=$(awk -v v="## $VER" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
+          [ -z "$NOTES" ] && NOTES="Nitor $VER"
+          gh release create "v$VER" Nitor-Setup.exe Nitor-Setup.exe.sig Nitor-Setup.exe.vsig \
+            --target "$GITHUB_SHA" --title "Nitor $VER" --notes "$NOTES"

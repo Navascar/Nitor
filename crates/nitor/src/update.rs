@@ -12,7 +12,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 pub const ASSET_NAME: &str = "Nitor-Setup.exe";
-/// Відкритий ключ підпису оновлень (64 hex-символи). Секретна пара — секрет GitHub `NITOR_SIGN_KEY`;
+/// Відкриті ключі підпису оновлень (по 64 hex-символи в рядку): робочий і, за бажання, запасний — його секретна
+/// пара лежить офлайн на випадок втрати чи крадіжки робочого. Робоча секретна пара — секрет GitHub `NITOR_SIGN_KEY`;
 /// `release.yml` не випустить реліз, якщо вони не збігаються.
 const SIGN_KEY_HEX: &str = include_str!("../../../assets/update-key.hex");
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(3600);
@@ -377,18 +378,27 @@ fn signed_message(digest: &[u8; 32], version: &str) -> Vec<u8> {
     [digest.as_slice(), version.as_bytes()].concat()
 }
 
-/// Чи підписано `msg` секретним ключем до відкритого `key_hex`.
-fn verify(key_hex: &str, msg: &[u8], sig: &[u8]) -> Result<(), String> {
-    let key_hex = key_hex.trim();
-    let key: Option<[u8; 32]> = (key_hex.len() == 64)
-        .then(|| (0..32).map(|i| u8::from_str_radix(key_hex.get(2 * i..2 * i + 2)?, 16).ok()).collect())
-        .flatten()
-        .and_then(|v: Vec<u8>| v.try_into().ok());
-    let key = key.ok_or("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів")?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&key).map_err(|_| "неправильний ключ перевірки оновлень")?;
+/// Чи підписано `msg` секретною парою до одного з відкритих ключів `keys_hex` (по одному в рядку).
+fn verify(keys_hex: &str, msg: &[u8], sig: &[u8]) -> Result<(), String> {
+    let mut keys = keys_hex.split_whitespace().peekable();
+    if keys.peek().is_none() {
+        return Err("у цій версії немає ключа перевірки оновлень — встановіть нову версію зі сторінки релізів".into());
+    }
     let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| "пошкоджений підпис оновлення")?;
-    key.verify_strict(msg, &sig)
-        .map_err(|_| "підпис оновлення не збігається — файл не від Nitor, його не запущено".into())
+    for k in keys {
+        let key = parse_key(k).ok_or("неправильний ключ перевірки оновлень")?;
+        if key.verify_strict(msg, &sig).is_ok() {
+            return Ok(());
+        }
+    }
+    Err("підпис оновлення не збігається — файл не від Nitor, його не запущено".into())
+}
+
+fn parse_key(hex: &str) -> Option<ed25519_dalek::VerifyingKey> {
+    let bytes: Vec<u8> = (hex.len() == 64)
+        .then(|| (0..32).map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()).collect())
+        .flatten()?;
+    ed25519_dalek::VerifyingKey::from_bytes(&bytes.try_into().ok()?).ok()
 }
 
 /// Що показувати вікну запуску.
@@ -439,6 +449,10 @@ mod tests {
             "старий інсталятор під новим тегом"
         );
         assert!(verify(key, &msg(b"Nitor test installer", "2.5.0"), &sig[..63]).is_err(), "обрізаний підпис");
+        let real = SIGN_KEY_HEX.trim();
+        assert_eq!(verify(&format!("{real}\n{key}\n"), &msg(b"Nitor test installer", "2.5.0"), &sig), Ok(()));
+        assert!(verify(real, &msg(b"Nitor test installer", "2.5.0"), &sig).is_err(), "чужий ключ");
+        assert!(SIGN_KEY_HEX.split_whitespace().all(|k| parse_key(k).is_some()), "assets/update-key.hex");
         assert!(verify("", &msg(b"Nitor test installer", "2.5.0"), &sig).is_err(), "немає ключа");
     }
 

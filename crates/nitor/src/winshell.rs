@@ -199,6 +199,7 @@ mod imp {
     pub fn install_winusb() -> Result<(), String> {
         use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
         // клас «USBDevice» — у ньому драйвер WinUSB
+        use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
         const USBDEVICE: &str = "{88BAE032-5A81-49F0-BC3D-A4FF138216D6}";
         let last = || std::io::Error::last_os_error().to_string();
         unsafe {
@@ -251,8 +252,14 @@ mod imp {
                     if SetupDiGetDeviceInstallParamsW(devs, &data, &mut params) == 0 {
                         return Err(last());
                     }
-                    let inf = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()) + r"\INF\winusb.inf";
-                    let inf = wide(&inf);
+                    // тека Windows — від самої системи: змінну SystemRoot міг підмінити інший процес користувача
+                    let mut dir = [0u16; 260];
+                    let n = GetSystemWindowsDirectoryW(dir.as_mut_ptr(), dir.len() as u32) as usize;
+                    let tail = wide(r"\INF\winusb.inf");
+                    if n == 0 || n + tail.len() > params.DriverPath.len() {
+                        return Err("не знайдено теки Windows".into());
+                    }
+                    let inf = [&dir[..n], &tail].concat();
                     params.DriverPath[..inf.len()].copy_from_slice(&inf);
                     params.Flags |= DI_ENUMSINGLEINF;
                     params.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS;

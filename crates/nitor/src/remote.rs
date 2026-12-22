@@ -2,10 +2,12 @@
 //! на телефоні те саме, що в режимі оператора: сцени, кольори палітри, групи, майстер, «Очистити»,
 //! Blackout і «Спалах». Сторінка генерується тут; JavaScript — лише утримання «Спалаху» й повзунок.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use nitor_core::engine::{FlashSource, StaticSource};
@@ -15,8 +17,14 @@ use crate::core::Core;
 
 /// Порт пульта за замовчуванням.
 pub const PORT: u16 = 8820;
-/// Невдалих спроб PIN до паузи.
+/// Невдалих спроб PIN з одного пристрою до паузи.
 const TRIES: u32 = 5;
+/// Невдалих спроб з усіх пристроїв разом за `ALL_WINDOW` до спільної паузи такої ж довжини.
+const ALL_TRIES: u32 = 30;
+const ALL_WINDOW: Duration = Duration::from_secs(900);
+/// Одночасних з'єднань: усіх і з одного пристрою (браузер відкриває кілька про запас).
+const MAX_CONNS: usize = 64;
+const MAX_PER_IP: usize = 8;
 /// Увесь запит має прийти за цей час: повільний пристрій не тримає пульт (і вимкнення «Спалаху»).
 const REQ_TIME: Duration = Duration::from_secs(3);
 /// Якщо телефон загубив зв'язок посеред «Спалаху», світло повертається саме.
@@ -51,34 +59,105 @@ impl Drop for Server {
     }
 }
 
+/// Захист від підбору PIN. Рахунок окремий для кожного пристрою, щоб один не закривав вхід іншим; спільна межа
+/// стримує підбір з багатьох адрес (один пристрій через власні паузи до неї не доходить).
+#[derive(Default)]
+struct Guard {
+    devices: HashMap<IpAddr, Tries>,
+    /// Невдалі спроби всіх пристроїв і коли почався їхній рахунок.
+    all: u32,
+    since: Option<Instant>,
+    all_until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Tries {
+    fails: u32,
+    /// Скільки разів поспіль вхід закривався: кожна наступна пауза довша.
+    lockouts: u32,
+    until: Option<Instant>,
+}
+
+impl Guard {
+    /// Скільки ще чекати цьому пристрою; `None` — можна пробувати.
+    fn wait(&self, ip: IpAddr, now: Instant) -> Option<Duration> {
+        let until = self.devices.get(&ip).and_then(|d| d.until).max(self.all_until)?;
+        (until > now).then(|| until - now)
+    }
+
+    fn fail(&mut self, ip: IpAddr, now: Instant) {
+        let d = self.devices.entry(ip).or_default();
+        d.fails += 1;
+        if d.fails >= TRIES {
+            d.fails = 0;
+            d.until = Some(now + lock_time(d.lockouts));
+            d.lockouts += 1;
+        }
+        if self.since.is_none_or(|t| now - t > ALL_WINDOW) {
+            self.since = Some(now);
+            self.all = 0;
+        }
+        self.all += 1;
+        if self.all >= ALL_TRIES {
+            self.all = 0;
+            self.all_until = Some(now + ALL_WINDOW);
+        }
+    }
+
+    fn ok(&mut self, ip: IpAddr) {
+        self.devices.remove(&ip);
+    }
+}
+
 /// Стан пульта: сесії телефонів, захист від підбору PIN, вибрані прилади, «Спалах».
 #[derive(Default)]
 struct State {
     sessions: Vec<String>,
-    fails: u32,
-    /// Скільки разів поспіль вхід закривався: кожна наступна пауза довша.
-    lockouts: u32,
-    locked_until: Option<Instant>,
+    guard: Guard,
     /// PIN, за яким увійшли сесії: новий PIN виходить з усіх телефонів.
     pin: Option<String>,
     sel: Vec<String>,
     flash_until: Option<Instant>,
 }
 
+/// Прочитаний запит чекає на відповідь; `Arc` — зайняте місце пристрою.
+type Job = (TcpStream, IpAddr, Req, Arc<()>);
+
+/// Запити читаються в окремих потоках (мовчазне з'єднання нікого не затримує), а виконуються тут по одному.
 fn serve(listener: &TcpListener, core: &Core, stop: &AtomicBool) {
     let mut st = State::default();
+    let (tx, rx) = channel::<Job>();
+    let mut open: Vec<(IpAddr, Arc<()>)> = vec![];
     while !stop.load(Ordering::Relaxed) {
         if st.flash_until.is_some_and(|t| Instant::now() > t) {
             st.flash_until = None;
             let _ = core.send(Command::Flash(None));
         }
-        match listener.accept() {
-            Ok((conn, _)) => {
-                if let Err(e) = handle(conn, core, &mut st) {
-                    log::debug!("Пульт: {e}");
-                }
+        // не більше за раз, щоб потік з'єднань не відклав відповіді й кінець «Спалаху»
+        for _ in 0..MAX_CONNS {
+            let Ok((conn, addr)) = listener.accept() else { break };
+            let ip = addr.ip();
+            open.retain(|(_, slot)| Arc::strong_count(slot) > 1);
+            if open.len() >= MAX_CONNS || open.iter().filter(|(i, _)| *i == ip).count() >= MAX_PER_IP {
+                continue;
             }
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            let slot = Arc::new(());
+            open.push((ip, slot.clone()));
+            let tx = tx.clone();
+            let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || match receive(conn) {
+                Ok(Some((conn, req))) => {
+                    let _ = tx.send((conn, ip, req, slot));
+                }
+                Ok(None) => {}
+                Err(e) => log::debug!("Пульт: {e}"),
+            });
+        }
+        let mut next = rx.recv_timeout(Duration::from_millis(20)).ok();
+        while let Some((mut conn, ip, req, _slot)) = next {
+            if let Err(e) = handle(&mut conn, ip, &req, core, &mut st) {
+                log::debug!("Пульт: {e}");
+            }
+            next = rx.try_recv().ok();
         }
     }
     if st.flash_until.is_some() {
@@ -167,31 +246,37 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into()
 }
 
-fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<()> {
+/// Читає запит; `None` — не прийшов вчасно чи завеликий.
+fn receive(mut conn: TcpStream) -> std::io::Result<Option<(TcpStream, Req)>> {
     conn.set_nonblocking(false)?;
+    conn.set_write_timeout(Some(REQ_TIME))?;
     let deadline = Instant::now() + REQ_TIME;
     let mut buf = vec![];
     let mut chunk = [0u8; 4096];
-    let req = loop {
+    loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Ok(());
+            return Ok(None);
         }
         conn.set_read_timeout(Some(left))?;
         let n = conn.read(&mut chunk)?;
         if n == 0 {
-            return Ok(());
+            return Ok(None);
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(r) = parse(&buf) {
-            break r;
+            return Ok(Some((conn, r)));
         }
         if buf.len() > 16 * 1024 {
-            return respond(&mut conn, "413 Payload Too Large", "", "");
+            respond(&mut conn, "413 Payload Too Large", "", "")?;
+            return Ok(None);
         }
-    };
-    if !same_origin(&req) {
-        return respond(&mut conn, "403 Forbidden", "", "Відкрийте пульт за IP-адресою комп'ютера");
+    }
+}
+
+fn handle(conn: &mut TcpStream, ip: IpAddr, req: &Req, core: &Core, st: &mut State) -> std::io::Result<()> {
+    if !same_origin(req) {
+        return respond(conn, "403 Forbidden", "", "Відкрийте пульт за IP-адресою комп'ютера");
     }
     let pin = core.lock().engine.pin.clone();
     if st.pin != pin {
@@ -200,13 +285,13 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
     }
     let authed = req.token.as_ref().is_some_and(|t| st.sessions.contains(t));
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") if authed => respond(&mut conn, "200 OK", "", &page(core, st)),
-        ("GET", "/") => respond(&mut conn, "200 OK", "", &login(None)),
+        ("GET", "/") if authed => respond(conn, "200 OK", "", &page(core, st)),
+        ("GET", "/") => respond(conn, "200 OK", "", &login(None)),
         ("POST", "/login") => {
-            if let Some(t) = st.locked_until.filter(|t| Instant::now() < *t) {
-                let min = (t - Instant::now()).as_secs().div_ceil(60).max(1);
+            if let Some(t) = st.guard.wait(ip, Instant::now()) {
+                let min = t.as_secs().div_ceil(60).max(1);
                 let text = format!("Забагато спроб. Зачекайте {min} хв.");
-                return respond(&mut conn, "200 OK", "", &login(Some(&text)));
+                return respond(conn, "200 OK", "", &login(Some(&text)));
             }
             let pin = field(&req.body, "pin").unwrap_or_default();
             let ok = {
@@ -214,34 +299,28 @@ fn handle(mut conn: TcpStream, core: &Core, st: &mut State) -> std::io::Result<(
                 s.engine.pin.is_some() && s.engine.pin_ok(&pin)
             };
             if !ok {
-                st.fails += 1;
-                if st.fails >= TRIES {
-                    st.fails = 0;
-                    st.locked_until = Some(Instant::now() + lock_time(st.lockouts));
-                    st.lockouts += 1;
-                }
-                return respond(&mut conn, "200 OK", "", &login(Some("Неправильний PIN.")));
+                st.guard.fail(ip, Instant::now());
+                return respond(conn, "200 OK", "", &login(Some("Неправильний PIN.")));
             }
-            st.fails = 0;
-            st.lockouts = 0;
+            st.guard.ok(ip);
             let token = uuid::Uuid::new_v4().simple().to_string();
             st.sessions.push(token.clone());
             if st.sessions.len() > 16 {
                 st.sessions.remove(0);
             }
             let cookie = format!("Set-Cookie: nitor={token}; HttpOnly; SameSite=Strict; Path=/\r\nLocation: /\r\n");
-            respond(&mut conn, "303 See Other", &cookie, "")
+            respond(conn, "303 See Other", &cookie, "")
         }
         ("POST", "/act") if authed => {
             act(core, st, &req.body);
             if req.fetch {
-                respond(&mut conn, "204 No Content", "", "")
+                respond(conn, "204 No Content", "", "")
             } else {
-                respond(&mut conn, "303 See Other", "Location: /\r\n", "")
+                respond(conn, "303 See Other", "Location: /\r\n", "")
             }
         }
-        ("POST", _) => respond(&mut conn, "303 See Other", "Location: /\r\n", ""),
-        _ => respond(&mut conn, "404 Not Found", "", "Не знайдено"),
+        ("POST", _) => respond(conn, "303 See Other", "Location: /\r\n", ""),
+        _ => respond(conn, "404 Not Found", "", "Не знайдено"),
     }
 }
 
@@ -422,9 +501,9 @@ fn page(core: &Core, st: &State) -> String {
         }
         b += "</form>";
     }
-    // «Спалах» світить, поки кнопку тримають
-    b += "<script>const f=document.getElementById('flash');const s=v=>fetch('/act',{method:'POST',\
-          headers:{'Content-Type':'application/x-www-form-urlencoded','X-Fetch':'1'},body:'a=flash&v='+v});\
+    // «Спалах» світить, поки кнопку тримають; «вимкнути» йде лише після відповіді на «увімкнути», щоб не обігнало його
+    b += "<script>const f=document.getElementById('flash');let q=Promise.resolve();const s=v=>q=q.catch(()=>{}).then(()=>fetch('/act',{method:'POST',\
+          headers:{'Content-Type':'application/x-www-form-urlencoded','X-Fetch':'1'},body:'a=flash&v='+v}));\
           f.addEventListener('pointerdown',e=>{e.preventDefault();s(1)});\
           ['pointerup','pointercancel','pointerleave'].forEach(n=>f.addEventListener(n,()=>s(0)));</script>";
     html(&b)
@@ -440,6 +519,55 @@ pub fn lan_ip() -> Option<std::net::IpAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_guard_is_per_device() {
+        let ip = |n: u8| IpAddr::from([10, 0, 0, n]);
+        let t = Instant::now();
+        let mut g = Guard::default();
+        (0..TRIES).for_each(|_| g.fail(ip(1), t));
+        assert_eq!(g.wait(ip(1), t), Some(Duration::from_secs(60)));
+        assert_eq!(g.wait(ip(2), t), None, "чужі помилки не закривають вхід");
+        assert_eq!(g.wait(ip(1), t + Duration::from_secs(61)), None);
+        // один наполегливий пристрій не доходить до спільної межі
+        let mut g = Guard::default();
+        for s in 0..7200 {
+            let now = t + Duration::from_secs(s);
+            if g.wait(ip(1), now).is_none() {
+                g.fail(ip(1), now);
+            }
+            assert_eq!(g.wait(ip(2), now), None, "секунда {s}");
+        }
+        // багато адрес разом — спільна пауза
+        let mut g = Guard::default();
+        (0..ALL_TRIES as u8).for_each(|n| g.fail(ip(n), t));
+        assert_eq!(g.wait(ip(200), t), Some(ALL_WINDOW));
+    }
+
+    #[test]
+    fn silent_connections_do_not_block() {
+        let mut e = nitor_core::Engine::new();
+        e.output_cfg = nitor_core::outputs::OutputConfig::None;
+        e.handle(Command::SetPin("1234".into()), 0.0).unwrap();
+        let core = Core::start(e);
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let _srv = Server::start(core.clone(), port).unwrap();
+        let ask = |pin: &str| {
+            let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = format!("pin={pin}");
+            write!(c, "POST /login HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+                .unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        let _silent: Vec<_> = (0..5).map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
+        let t = Instant::now();
+        assert!(ask("0000").contains("Неправильний PIN"));
+        assert!(ask("1234").contains("Set-Cookie: nitor="));
+        assert!(t.elapsed() < Duration::from_secs(2), "мовчазні з'єднання затримали пульт: {:?}", t.elapsed());
+        core.shutdown(false);
+    }
 
     #[test]
     fn parses_requests_and_forms() {

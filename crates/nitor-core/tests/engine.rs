@@ -715,6 +715,23 @@ fn parts(p: &[userdata::Part]) -> BTreeSet<userdata::Part> {
 }
 
 #[test]
+fn os2l_lan_survives_update() {
+    let load = |extra: serde_json::Value| {
+        let mut cfg = full_config();
+        cfg.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let mut e = Engine::new();
+        e.apply_config(nitor_core::config::ConfigFile::parse(&cfg.to_string()).unwrap());
+        e
+    };
+    assert!(load(json!({"os2l": 8818})).os2l_lan, "старі налаштування: VirtualDJ на іншому комп'ютері працює далі");
+    assert!(!load(json!({})).os2l_lan, "OS2L не вмикали — мережа закрита");
+    let mut e = load(json!({}));
+    ok(&mut e, Command::SetOs2l(Some(8818)));
+    let saved = serde_json::to_value(e.to_config()).unwrap();
+    assert!(!load(json!({"os2l": saved["os2l"], "os2l_lan": saved["os2l_lan"]})).os2l_lan, "вибір зберігається");
+}
+
+#[test]
 fn userdata_strip() {
     use userdata::Part::*;
     let cfg = full_config();

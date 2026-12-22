@@ -47,6 +47,7 @@ pub struct View {
     pub schedule: Vec<nitor_core::schedule::Event>,
     pub place: Option<nitor_core::schedule::Place>,
     pub os2l: Option<u16>,
+    pub os2l_lan: bool,
     pub screen: nitor_core::screen::ScreenSync,
     /// останній кадр «Кольору з екрана» — для показу країв екрана
     pub screen_frame: Option<std::sync::Arc<nitor_core::screen::Frame>>,
@@ -1425,6 +1426,7 @@ pub fn snapshot(core: &Core) -> View {
         schedule: e.schedule.clone(),
         place: e.place.clone(),
         os2l: e.os2l,
+        os2l_lan: e.os2l_lan,
         screen: e.screen.clone(),
         screen_frame: e.screen_frame(),
         remote: e.remote,

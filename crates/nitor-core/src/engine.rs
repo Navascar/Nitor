@@ -519,6 +519,8 @@ pub enum Command {
     SetPlace(Option<crate::schedule::Place>),
     /// Сервер OS2L для VirtualDJ: порт або `None` — вимкнено.
     SetOs2l(Option<u16>),
+    /// Приймати OS2L і з інших комп'ютерів мережі.
+    SetOs2lLan(bool),
     /// Пульт з телефона: порт або `None` — вимкнено (працює лише із заданим PIN).
     SetRemote(Option<u16>),
     /// `Some` — «Спалах» натиснули, `None` — відпустили.
@@ -577,6 +579,7 @@ impl Command {
             Command::SetSchedule(_) => "set_schedule",
             Command::SetPlace(_) => "set_place",
             Command::SetOs2l(_) => "set_os2l",
+            Command::SetOs2lLan(_) => "set_os2l_lan",
             Command::SetRemote(_) => "set_remote",
             Command::SetGroups(_) => "set_groups",
             Command::Operator { .. } => "operator",
@@ -605,6 +608,7 @@ impl Command {
                 | Command::SetSchedule(_)
                 | Command::SetPlace(_)
                 | Command::SetOs2l(_)
+                | Command::SetOs2lLan(_)
                 | Command::SetRemote(_)
                 | Command::Operator { .. }
                 | Command::SetPin(_)
@@ -722,6 +726,8 @@ pub struct Engine {
     pub place: Option<crate::schedule::Place>,
     /// Порт сервера OS2L (VirtualDJ); `None` — вимкнено. Зберігається.
     pub os2l: Option<u16>,
+    /// OS2L приймає й інші комп'ютери мережі, а не лише цей. Зберігається.
+    pub os2l_lan: bool,
     /// Порт пульта з телефона; `None` — вимкнено. Зберігається.
     pub remote: Option<u16>,
     /// «Колір з екрана». Зберігається.
@@ -808,6 +814,7 @@ impl Engine {
             schedule: vec![],
             place: None,
             os2l: None,
+            os2l_lan: false,
             remote: None,
             screen: Default::default(),
             screen_frame: None,
@@ -1194,6 +1201,7 @@ impl Engine {
             Command::SetSchedule(s) => self.schedule = crate::schedule::check(s)?,
             Command::SetPlace(p) => self.place = crate::schedule::check_place(p)?,
             Command::SetOs2l(p) => self.os2l = p,
+            Command::SetOs2lLan(on) => self.os2l_lan = on,
             Command::SetRemote(p) => self.remote = p,
             Command::SetScreen(s) => {
                 // вимкнули — старий кадр не повинен засвітити прилади під час наступного ввімкнення

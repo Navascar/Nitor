@@ -68,8 +68,8 @@ pub fn strip(cfg: &Map<String, Value>, parts: &BTreeSet<Part>) -> Map<String, Va
     }
     if parts.contains(&Part::Settings) {
         for k in [
-            "output", "master", "hotkeys", "prefs", "audio", "midi", "schedule", "place", "os2l", "remote", "operator",
-            "pin",
+            "output", "master", "hotkeys", "prefs", "audio", "midi", "schedule", "place", "os2l", "os2l_lan", "remote",
+            "operator", "pin",
         ] {
             cfg.remove(k);
         }

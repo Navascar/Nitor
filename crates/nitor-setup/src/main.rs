@@ -34,7 +34,7 @@ struct Args {
     app_dir: Option<PathBuf>,
     no_desktop: bool,
     no_start_menu: bool,
-    /// тихе видалення: які дані видалити (`scenes,fixtures,profiles,colors,settings`; порожньо — лише програму)
+    /// тихе видалення: які дані видалити (`scenes,fixtures,profiles,colors,settings`; без параметра — лише програму)
     parts: Option<String>,
 }
 
@@ -253,9 +253,10 @@ fn main() {
         if args.silent {
             let job: Shared = Default::default();
             let removal = match &args.parts {
-                None => Removal::WithData(Part::ALL.into_iter().collect()),
-                Some(list) if list.trim().is_empty() => Removal::ProgramOnly,
-                Some(list) => Removal::WithData(list.split(',').filter_map(|s| part_key(s.trim())).collect()),
+                Some(list) if !list.trim().is_empty() => {
+                    Removal::WithData(list.split(',').filter_map(|s| part_key(s.trim())).collect())
+                }
+                _ => Removal::ProgramOnly,
             };
             let code = match run_uninstall(&job, &app_dir, &removal) {
                 Ok(_) => 0,
