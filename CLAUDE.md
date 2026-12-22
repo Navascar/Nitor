@@ -10,6 +10,7 @@ cargo test --workspace                                   # усі тести
 cargo test -p nitor-core --test engine                   # лише рушій
 cargo clippy --workspace --all-targets -- -D warnings    # як у CI
 cargo check --workspace --target x86_64-pc-windows-gnu   # код під cfg(windows), якого Linux не компілює
+cargo audit                                              # вразливості крейтів (cargo install cargo-audit --locked)
 ```
 
 Форматування робить хук після кожної правки `.rs`. Запуск програми, знімки вікон і системні пакети для хмарної
@@ -22,6 +23,8 @@ cargo check --workspace --target x86_64-pc-windows-gnu   # код під cfg(win
   повторно не ганяйте, якщо код відтоді не змінився.
 - Зачепили `winshell.rs`, `screen.rs`, `audio.rs`, `midi.rs` чи `nitor-setup` — перевірте й ціль `x86_64-pc-windows-gnu`:
   тести під Linux цього коду не бачать.
+- Змінили залежності — запустіть `cargo audit`. Він читає весь `Cargo.lock`, разом із крейтами лише для Linux: чи
+  потрапляє знайдене в `nitor.exe`, покаже `cargo tree --workspace --target x86_64-pc-windows-msvc -i <крейт>`.
 - Звіти субагентів перевіряйте за кодом, перш ніж правити.
 
 ## Правила
