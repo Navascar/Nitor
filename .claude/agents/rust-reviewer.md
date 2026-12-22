@@ -14,9 +14,10 @@ tools: Read, Grep, Glob, Bash
 - **Потоки** (`nitor/src/core.rs`, `outputs/runner.rs`): м'ютекс рушія не тримається під час повільних операцій
   (мережа, діалоги файлів, USB-відкриття); вихід DMX не блокує інтерфейс; `Output::stop` завершує потік.
 - **Паніки**: жодних `unwrap` на даних користувача, файлах чи мережі; зламаний `config.json` відкладається вбік.
-- **Windows** (`winshell.rs`, `nitor-setup/src/sys.rs`): усе під `cfg(windows)` має заглушки для інших систем;
+- **Windows** (`winshell.rs`, `screen.rs`, `audio.rs`, `midi.rs`, `nitor-setup/src/sys.rs`): усе під `cfg(windows)` має заглушки для інших систем;
   workspace збирається під Linux і `cargo check --target x86_64-pc-windows-gnu`.
 - **Інсталятор**: видаляє лише теку, схожу на теку Nitor; дані користувача лишаються, якщо не вибрано інше;
   `/update` чекає завершення програми й не гасить світло.
 
-Перед відповіддю запусти `cargo clippy --workspace --all-targets -- -D warnings` і `cargo test --workspace`.
+Кожну знахідку підтверджуй: рядок коду й конкретний випадок, що веде до помилки. Запускай лише ті тести, які
+її доводять чи спростовують: повний набір і clippy ганяє основна сесія.

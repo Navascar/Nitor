@@ -2,23 +2,45 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
-      "Bash(cargo test:*)",
-      "Bash(cargo check:*)",
-      "Bash(cargo clippy:*)",
-      "Bash(cargo fmt:*)",
-      "Bash(cargo build:*)",
-      "Bash(git status:*)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)"
+      "Bash(cargo test *)",
+      "Bash(cargo check *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo build *)"
+    ],
+    "ask": [
+      "Bash(git push * main*)",
+      "Bash(git push *:main*)",
+      "Bash(git push *refs/heads/main*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh release create *)",
+      "Bash(gh release delete *)"
+    ],
+    "deny": [
+      "Read(nitor-sign.pem)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git restore *)",
+      "Bash(git clean *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear *)"
     ]
   },
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
+            "if": "Edit(*.rs)",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && out=$(cargo fmt --all 2>&1) || { printf '%s\\n' \"$out\" | tail -c 1500 >&2; exit 2; }",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "Write(*.rs)",
             "command": "cd \"$CLAUDE_PROJECT_DIR\" && out=$(cargo fmt --all 2>&1) || { printf '%s\\n' \"$out\" | tail -c 1500 >&2; exit 2; }",
             "timeout": 60
           }
