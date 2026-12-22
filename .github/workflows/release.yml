@@ -1,4 +1,5 @@
-# Push у main з новою версією в Cargo.toml (workspace) — одразу збірка й реліз, без попередніх тестів.
+# Push у main з новою версією в Cargo.toml (workspace) — збірка й реліз без попередніх тестів,
+# щойно власник підтвердить його в environment `release` (Actions → запуск → Review deployments).
 # Тести (fmt, clippy, test) — лише вручну: Actions → Tests & Release → Run workflow.
 # Програма Nitor бачить новий реліз і пропонує користувачу оновитися (завантажує Nitor-Setup.exe).
 name: Tests & Release
@@ -30,11 +31,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  release:
+  # окремо від релізу: push без нової версії не просить підтвердження
+  version:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      exists: ${{ steps.ver.outputs.exists }}
     steps:
-      # дії прив'язані до комітів, а не тегів: підмінений тег не дістане NITOR_SIGN_KEY; кешу тут немає з тієї ж причини
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
@@ -46,10 +52,20 @@ jobs:
           VER=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           if git rev-parse "v$VER" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+
+  release:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: windows-latest
+    # чекає підтвердження власника; NITOR_SIGN_KEY — секрет цього environment, а не репозиторію
+    environment: release
+    steps:
+      # дії прив'язані до комітів, а не тегів: підмінений тег не дістане NITOR_SIGN_KEY; кешу тут немає з тієї ж причини
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: steps.ver.outputs.exists == 'false'
       - name: Збірка nitor.exe і Nitor-Setup.exe
-        if: steps.ver.outputs.exists == 'false'
         shell: pwsh
         run: |
           cargo build --release -p nitor
@@ -60,11 +76,10 @@ jobs:
           Copy-Item target\release\Nitor-Setup.exe Nitor-Setup.exe
       # Програма запускає оновлення лише з дійсним підписом. Без секрету чи з чужим ключем реліз не виходить.
       - name: Підпис Nitor-Setup.exe
-        if: steps.ver.outputs.exists == 'false'
         shell: bash
         env:
           NITOR_SIGN_KEY: ${{ secrets.NITOR_SIGN_KEY }}
-          VER: ${{ steps.ver.outputs.version }}
+          VER: ${{ needs.version.outputs.version }}
         run: |
           [ -n "$NITOR_SIGN_KEY" ] || { echo "::error::Немає секрету NITOR_SIGN_KEY — реліз без підпису не випускаємо"; exit 1; }
           trap 'rm -f key.pem setup.sha256 setup.msg' EXIT
@@ -84,12 +99,12 @@ jobs:
           openssl pkeyutl -sign -inkey key.pem -rawin -in setup.msg -out Nitor-Setup.exe.vsig
           [ "$(wc -c < Nitor-Setup.exe.vsig)" -eq 64 ] || { echo "::error::Підпис з версією не створено"; exit 1; }
       - name: Реліз
-        if: steps.ver.outputs.exists == 'false'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES=$(awk -v v="## ${{ steps.ver.outputs.version }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
-          [ -z "$NOTES" ] && NOTES="Nitor ${{ steps.ver.outputs.version }}"
-          gh release create "v${{ steps.ver.outputs.version }}" Nitor-Setup.exe Nitor-Setup.exe.sig Nitor-Setup.exe.vsig \
-            --title "Nitor ${{ steps.ver.outputs.version }}" --notes "$NOTES"
+          # --target: поки реліз чекав підтвердження, main міг піти далі
+          NOTES=$(awk -v v="## ${{ needs.version.outputs.version }}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md)
+          [ -z "$NOTES" ] && NOTES="Nitor ${{ needs.version.outputs.version }}"
+          gh release create "v${{ needs.version.outputs.version }}" Nitor-Setup.exe Nitor-Setup.exe.sig Nitor-Setup.exe.vsig \
+            --target "$GITHUB_SHA" --title "Nitor ${{ needs.version.outputs.version }}" --notes "$NOTES"

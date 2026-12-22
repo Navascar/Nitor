@@ -40,7 +40,9 @@ git fetch --depth=50 origin main
 git checkout main && git merge --ff-only <гілка>
 git push origin main
 ```
-Дочекайтеся `Tests & Release` (лише збірка, ~10 хв) для цього коміту й перевірте реліз:
+Реліз чекає підтвердження в environment `release`. Дайте користувачу посилання на запуск `Tests & Release` для цього
+коміту й попросіть натиснути **Review deployments → Approve**; самі не підтверджуйте. Після цього дочекайтеся збірки
+(~10 хв) й перевірте реліз:
 ```bash
 gh api repos/Navascar/Nitor/releases/latest -q '"\(.tag_name) " + ([.assets[].name] | join(", "))'
 ```
