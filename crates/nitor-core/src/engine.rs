@@ -728,6 +728,8 @@ pub struct Engine {
     pub os2l: Option<u16>,
     /// OS2L приймає й інші комп'ютери мережі, а не лише цей. Зберігається.
     pub os2l_lan: bool,
+    /// Доступ з мережі відкрило оновлення, а не користувач: програма має перепитати.
+    pub os2l_lan_ask: bool,
     /// Порт пульта з телефона; `None` — вимкнено. Зберігається.
     pub remote: Option<u16>,
     /// «Колір з екрана». Зберігається.
@@ -815,6 +817,7 @@ impl Engine {
             place: None,
             os2l: None,
             os2l_lan: false,
+            os2l_lan_ask: false,
             remote: None,
             screen: Default::default(),
             screen_frame: None,
@@ -1201,7 +1204,10 @@ impl Engine {
             Command::SetSchedule(s) => self.schedule = crate::schedule::check(s)?,
             Command::SetPlace(p) => self.place = crate::schedule::check_place(p)?,
             Command::SetOs2l(p) => self.os2l = p,
-            Command::SetOs2lLan(on) => self.os2l_lan = on,
+            Command::SetOs2lLan(on) => {
+                self.os2l_lan = on;
+                self.os2l_lan_ask = false;
+            }
             Command::SetRemote(p) => self.remote = p,
             Command::SetScreen(s) => {
                 // вимкнули — старий кадр не повинен засвітити прилади під час наступного ввімкнення

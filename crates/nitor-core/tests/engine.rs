@@ -773,6 +773,35 @@ fn os2l_lan_survives_update() {
 }
 
 #[test]
+fn os2l_lan_asked_until_answered() {
+    let load = |extra: serde_json::Value| {
+        let mut cfg = full_config();
+        cfg.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let mut e = Engine::new();
+        e.apply_config(nitor_core::config::ConfigFile::parse(&cfg.to_string()).unwrap());
+        e
+    };
+    let reload = |e: &Engine| {
+        let mut e2 = Engine::new();
+        let saved = serde_json::to_string(&e.to_config()).unwrap();
+        e2.apply_config(nitor_core::config::ConfigFile::parse(&saved).unwrap());
+        (e2.os2l_lan, e2.os2l_lan_ask)
+    };
+    // до 2.5.3 і 2.5.3, яка сама записала `true`: працює далі, але перепитуємо, і після перезапуску теж
+    for old in [json!({"os2l": 8818}), json!({"os2l": 8818, "os2l_lan": true})] {
+        let mut e = load(old);
+        assert!(e.os2l_lan && e.os2l_lan_ask);
+        assert_eq!(reload(&e), (true, true), "без відповіді питання лишається");
+        ok(&mut e, Command::SetOs2lLan(true));
+        assert_eq!(reload(&e), (true, false), "дозволив сам — більше не питаємо");
+        ok(&mut e, Command::SetOs2lLan(false));
+        assert_eq!(reload(&e), (false, false));
+    }
+    assert!(!load(json!({"os2l": 8818, "os2l_lan": false})).os2l_lan_ask, "мережу вже закрито");
+    assert!(!load(json!({})).os2l_lan_ask);
+}
+
+#[test]
 fn userdata_strip() {
     use userdata::Part::*;
     let cfg = full_config();

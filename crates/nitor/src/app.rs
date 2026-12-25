@@ -48,6 +48,7 @@ pub struct View {
     pub place: Option<nitor_core::schedule::Place>,
     pub os2l: Option<u16>,
     pub os2l_lan: bool,
+    pub os2l_lan_ask: bool,
     pub screen: nitor_core::screen::ScreenSync,
     /// останній кадр «Кольору з екрана» — для показу країв екрана
     pub screen_frame: Option<std::sync::Arc<nitor_core::screen::Frame>>,
@@ -353,6 +354,8 @@ pub struct App {
     pub autostart: Option<bool>,
     /// коли почали утримувати «Вийти з режиму оператора» (без PIN)
     pub exit_hold: Option<Instant>,
+    /// питання про доступ VirtualDJ з мережі вже показано цього запуску
+    pub os2l_asked: bool,
 }
 
 impl App {
@@ -440,6 +443,7 @@ impl App {
             winusb: None,
             autostart: None,
             exit_hold: None,
+            os2l_asked: false,
         };
         app.sync_effect_draft();
         let warning = app.core.lock().engine.load_warning.clone();
@@ -758,6 +762,33 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Доступ з мережі лишився відкритим від старішої версії — раз за запуск питаємо, чи він потрібен.
+    /// До відповіді зв'язок не розриваємо; у режимі оператора чекаємо виходу з нього.
+    pub fn os2l_lan_question(&mut self) {
+        if self.os2l_asked
+            || !self.v.os2l_lan_ask
+            || self.v.os2l.is_none()
+            || self.v.operator
+            || self.any_dialog()
+            || self.quitting
+        {
+            return;
+        }
+        self.os2l_asked = true;
+        let mut d = UiDlg::confirm(
+            "Де працює VirtualDJ?",
+            "Зараз Nitor приймає команди VirtualDJ з усієї мережі, а пароля там немає: будь-хто в ній може вмикати \
+             ваші сцени. Якщо VirtualDJ на цьому комп'ютері, доступ з мережі варто закрити. Змінити вибір можна в \
+             «Налаштування → VirtualDJ».",
+            "На цьому комп'ютері",
+            false,
+            Act::Cmd(Command::SetOs2lLan(false)),
+        );
+        d.cancel = None;
+        d.alt = Some(("На іншому".into(), Act::Cmd(Command::SetOs2lLan(true))));
+        self.ui_dlg = Some(d);
     }
 
     /// Пульт з телефона працює, поки його ввімкнено й задано PIN.
@@ -1433,6 +1464,7 @@ pub fn snapshot(core: &Core) -> View {
         place: e.place.clone(),
         os2l: e.os2l,
         os2l_lan: e.os2l_lan,
+        os2l_lan_ask: e.os2l_lan_ask,
         screen: e.screen.clone(),
         screen_frame: e.screen_frame(),
         remote: e.remote,

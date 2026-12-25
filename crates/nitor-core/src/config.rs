@@ -61,6 +61,9 @@ pub struct ConfigFile {
     /// `None` — файл старішої версії, де OS2L завжди приймав усю мережу.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os2l_lan: Option<bool>,
+    /// Доступ з мережі дозволив сам користувач: версія 2.5.3 записувала `os2l_lan: true` і без нього.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub os2l_lan_ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<u16>,
     #[serde(default, skip_serializing_if = "crate::screen::ScreenSync::is_default")]
@@ -185,6 +188,7 @@ impl Engine {
         self.place = crate::schedule::check_place(cfg.place).unwrap_or_default();
         // хто вже користувався VirtualDJ, міг тримати його на іншому комп'ютері: оновлення не розриває зв'язок
         self.os2l_lan = cfg.os2l_lan.unwrap_or(cfg.os2l.is_some());
+        self.os2l_lan_ask = self.os2l_lan && !cfg.os2l_lan_ok;
         self.os2l = cfg.os2l;
         self.remote = cfg.remote;
         self.screen = cfg.screen;
@@ -222,6 +226,7 @@ impl Engine {
             place: self.place.clone(),
             os2l: self.os2l,
             os2l_lan: (self.os2l.is_some() || self.os2l_lan).then_some(self.os2l_lan),
+            os2l_lan_ok: self.os2l_lan && !self.os2l_lan_ask,
             remote: self.remote,
             screen: self.screen.clone(),
             pin: self.pin.clone(),

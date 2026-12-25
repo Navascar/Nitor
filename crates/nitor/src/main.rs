@@ -309,6 +309,7 @@ impl eframe::App for App {
         } else {
             self.main_layout(ctx);
         }
+        self.os2l_lan_question();
         self.dialogs(ctx);
         // вікно закрилося — фокус назад на елемент, з якого його відкрили (для роботи з клавіатури)
         let open = self.any_dialog();
