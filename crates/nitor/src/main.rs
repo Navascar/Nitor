@@ -436,10 +436,6 @@ impl App {
             if repeat && action != "undo" && action != "redo" {
                 continue;
             }
-            // у режимі оператора — без скасування й налаштувань
-            if self.v.operator && matches!(action.as_str(), "undo" | "redo" | "settings") {
-                continue;
-            }
             if action == "flash" {
                 self.flash_color(app::FLASH_WHITE, app::FlashHold::Key(key));
                 continue;
@@ -560,5 +556,52 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nitor_core::{Command, Engine};
+
+    #[test]
+    fn operator_keys_do_not_edit() {
+        let mut e = Engine::new();
+        e.output_cfg = nitor_core::outputs::OutputConfig::None;
+        let spec = nitor_core::engine::ProfileSpec::named("RGB (3 кан.)");
+        e.handle(Command::AddFixture { spec, name: "".into(), address: 1, count: 3 }, 0.0).unwrap();
+        e.operator = true;
+        let mut app = App::new(core::Core::start(e), update::Updater::new());
+        let ctx = egui::Context::default();
+        let press = |app: &mut App, key, modifiers| {
+            // і відпускання: без нього egui вважає друге натискання автоповтором
+            let events = [true, false].map(|pressed| egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+            let _ = ctx.run(egui::RawInput { events: events.into(), ..Default::default() }, |ctx| app.hotkeys(ctx));
+        };
+        use egui::{Key, Modifiers};
+
+        press(&mut app, Key::A, Modifiers::COMMAND);
+        assert_eq!(app.sel.len(), 3, "вибір оператору лишається");
+        press(&mut app, Key::Delete, Modifiers::NONE);
+        assert_eq!(app.v.show.fixtures.len(), 3);
+        // ці самі дії може викликати й MIDI-контролер
+        for id in ["deleteFixtures", "undo", "redo", "settings"] {
+            app.run_hotkey(&ctx, id);
+            assert_eq!(app.v.show.fixtures.len(), 3, "{id}");
+        }
+        assert!(app.settings.is_none());
+        press(&mut app, Key::B, Modifiers::NONE);
+        assert!(app.v.show.blackout, "Blackout оператору лишається");
+
+        assert!(app.send(Command::Operator { on: false, pin: String::new() }));
+        press(&mut app, Key::Delete, Modifiers::NONE);
+        assert!(app.v.show.fixtures.is_empty());
+        app.core.shutdown(false);
     }
 }

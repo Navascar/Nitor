@@ -242,6 +242,7 @@ fn schedule_self_delete() {
 }
 
 fn main() {
+    sys::system_dlls_only();
     let args = parse_args();
     if args.uninstall {
         let app_dir = args.app_dir.clone().unwrap_or_else(|| {
@@ -338,6 +339,15 @@ struct Gui {
     running: bool,
 }
 
+/// Коли WGL не працює, glow (через glutin) шукає ці DLL і в теці exe, попри `sys::system_dlls_only`.
+/// Якщо такий файл лежить поруч, вікно малює wgpu: йому вони не потрібні.
+fn safe_renderer(chosen: eframe::Renderer, exe: &Path) -> eframe::Renderer {
+    if ["libEGL.dll", "atioglxx.dll"].iter().any(|dll| exe.with_file_name(dll).exists()) {
+        return eframe::Renderer::Wgpu;
+    }
+    chosen
+}
+
 fn gui(mode: Mode) -> i32 {
     let code = Arc::new(Mutex::new(1));
     let title = match &mode {
@@ -358,6 +368,9 @@ fn gui(mode: Mode) -> i32 {
     }
     let mut options = eframe::NativeOptions { viewport, centered: true, persist_window: false, ..Default::default() };
     nitor_ui::render::set_renderer(&mut options);
+    if let Ok(exe) = std::env::current_exe() {
+        options.renderer = safe_renderer(options.renderer, &exe);
+    }
     let c = code.clone();
     let r = eframe::run_native(
         &title,
@@ -773,6 +786,26 @@ impl Gui {
                     "Щоб зберегти окрему сцену, спершу збережіть її у файл: меню сцени → «Зберегти у файл…».",
                 ));
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::Renderer::{Glow, Wgpu};
+
+    #[test]
+    fn egl_dll_beside_installer_turns_glow_off() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("Nitor-Setup.exe");
+        assert_eq!(safe_renderer(Glow, &exe), Glow);
+        assert_eq!(safe_renderer(Wgpu, &exe), Wgpu);
+        for name in ["libEGL.dll", "atioglxx.dll"] {
+            let dll = exe.with_file_name(name);
+            std::fs::write(&dll, b"x").unwrap();
+            assert_eq!(safe_renderer(Glow, &exe), Wgpu, "{name}");
+            std::fs::remove_file(&dll).unwrap();
         }
     }
 }

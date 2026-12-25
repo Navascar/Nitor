@@ -5,17 +5,39 @@
 //! каналами. Прилад, якого тут немає, додається на ту саму адресу, якщо вона вільна.
 
 use std::collections::BTreeSet;
+use std::io::Read;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::effects::Effect;
 use crate::engine::{Engine, ProfileSpec, Scene, SceneState};
-use crate::fixtures::{Fixture, Model, validate_profile};
+use crate::fixtures::{Fixture, Model, presets_of, validate_profile};
 use crate::{DMX_CHANNELS, Result, VERSION, bail, err};
 
 pub const SCENE_FORMAT: &str = "nitor-scene";
 pub const SCENE_VERSION: u64 = 2;
 pub const SCENE_EXT: &str = "nitor";
+/// Справжні файли сцен набагато менші, а чужий величезний завісив би світло чи забрав усю пам'ять.
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// Назви профілю й моделі копіюються в кожен прилад, тож із чужого файлу беремо лише початок
+/// (у бібліотеці найдовша назва — 106 символів).
+const MAX_NAME: usize = 200;
+/// Межа ролей каналів, які додає один файл: `macro:` і `wheel:` розбираються в кожному кадрі.
+/// Повний всесвіт приладів будь-якої моделі з бібліотеки — до 333 КБ.
+const MAX_ROLE_BYTES: usize = 512 * 1024;
+
+/// Читає файл сцени з диска; понад [`MAX_BYTES`] не читає.
+pub fn read(path: &Path) -> Result<Value> {
+    let mut data = vec![];
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut data))
+        .map_err(|_| err!("це не файл сцени Nitor"))?;
+    if data.len() as u64 > MAX_BYTES {
+        bail!("файл сцени завеликий (понад 4 МБ)");
+    }
+    serde_json::from_slice(&data).map_err(|_| err!("це не файл сцени Nitor"))
+}
 
 /// Безпечна назва файлу для сцени.
 pub fn file_name(scene: &str) -> String {
@@ -130,6 +152,11 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
     let Some(list) = data.get("fixtures").and_then(Value::as_array) else {
         bail!("файл сцени пошкоджено");
     };
+    // перелік ефекту зберігається в сцені й обходиться в кожному кадрі, тому межа й для нього
+    let effect_ids = data.pointer("/effect/ids").and_then(Value::as_array).map_or(0, Vec::len);
+    if list.len().max(effect_ids) > DMX_CHANNELS {
+        bail!("у файлі сцени забагато приладів (понад {DMX_CHANNELS})");
+    }
     struct Item<'a> {
         id: String,
         state: &'a Value,
@@ -187,6 +214,7 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
             None => pending.push(it),
         }
     }
+    let mut role_bytes = 0;
     for it in pending {
         // приладів немає — додаємо на їхні адреси, якщо ті вільні
         let (Some(ch), Some(address)) = (&it.ch, it.raw.get("address").and_then(Value::as_u64)) else {
@@ -208,10 +236,20 @@ pub(crate) fn import(engine: &mut Engine, data: &Value, name: Option<&str>, file
             skipped += 1;
             continue;
         }
-        let model =
-            it.raw.get("model").and_then(|m| serde_json::from_value::<Model>(m.clone()).ok()).and_then(Model::valid);
-        let pname = it.raw.get("profile").and_then(Value::as_str).unwrap_or("");
-        let (profile, model) = import_profile(engine, pname, ch, model)?;
+        role_bytes += ch.iter().map(String::len).sum::<usize>();
+        // номер пресету — u8, тож понад 255 програм не вибрати, а пульт показував би кнопку на кожну
+        if role_bytes > MAX_ROLE_BYTES || presets_of(ch).len() > u8::MAX.into() {
+            bail!("у файлі сцени завеликі описи каналів");
+        }
+        let cut = |s: &str| s.chars().take(MAX_NAME).collect::<String>();
+        let model = it
+            .raw
+            .get("model")
+            .and_then(|m| serde_json::from_value::<Model>(m.clone()).ok())
+            .and_then(Model::valid)
+            .map(|m| Model { m: cut(&m.m), n: cut(&m.n), mode: cut(&m.mode) });
+        let pname = cut(it.raw.get("profile").and_then(Value::as_str).unwrap_or(""));
+        let (profile, model) = import_profile(engine, &pname, ch, model)?;
         let fname: String =
             it.raw.get("name").and_then(Value::as_str).unwrap_or("Прожектор").chars().take(80).collect();
         let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();

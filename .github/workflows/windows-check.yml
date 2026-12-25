@@ -31,6 +31,8 @@ jobs:
           cargo build --release -p nitor
           if ($LASTEXITCODE) { exit 1 }
           $env:NITOR_APP_EXE = "$pwd\target\release\nitor.exe"
+          # інсталятор бере DLL лише з System32 (nitor-setup/build.rs), а VCRUNTIME140.dll там є не в кожного
+          $env:RUSTFLAGS = '-C target-feature=+crt-static'
           cargo build --release -p nitor-setup
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target\release\Nitor-Setup.exe Nitor-Setup.exe
@@ -44,6 +46,21 @@ jobs:
           $env:NITOR_SCREENSHOT = "$pwd\shots\setup.png"
           Start-Process .\Nitor-Setup.exe -Wait
           Test-Path shots\setup.png
+
+      - name: Чужі DLL поруч з інсталятором не вантажаться
+        shell: pwsh
+        run: |
+          if (Select-String -Path Nitor-Setup.exe -Pattern 'VCRUNTIME140' -SimpleMatch -Quiet) { 'Інсталятор потребує VCRUNTIME140.dll'; exit 1 }
+          # порожні файли замість DLL: якби Windows узяла хоч один, інсталятор не дійшов би до вікна
+          New-Item -ItemType Directory -Force planted | Out-Null
+          Copy-Item Nitor-Setup.exe planted
+          foreach ($f in 'Nitor-Setup.exe.local', 'd3dcompiler_47.dll', 'dwmapi.dll', 'uxtheme.dll', 'propsys.dll') {
+            New-Item -ItemType File -Force "planted\$f" | Out-Null
+          }
+          $env:NITOR_SCREENSHOT = "$pwd\planted\setup.png"
+          $p = Start-Process "$pwd\planted\Nitor-Setup.exe" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); 'Вікно не закрилося'; exit 1 }
+          if (-not (Test-Path planted\setup.png)) { 'Вікно не відкрилося'; exit 1 }
 
       - name: Тихе встановлення
         shell: pwsh

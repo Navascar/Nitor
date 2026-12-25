@@ -80,3 +80,48 @@ pub fn open(_ctx: egui::Context) -> Result<Midi, String> {
     let _ = Midi { rx, names: vec![] };
     Err("MIDI-контролери працюють лише у Windows".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nitor_core::midi::MidiBinding;
+    use nitor_core::outputs::OutputConfig;
+    use nitor_core::{Command, Engine};
+
+    #[test]
+    fn operator_does_not_finish_learning() {
+        let bind = |key: &str, action: &str| MidiBinding { key: key.into(), action: action.into() };
+        let saved = vec![bind("note:0:1", "blackout"), bind("cc:0:48", "master")];
+        let mut e = Engine::new();
+        e.output_cfg = OutputConfig::None;
+        e.handle(Command::SetMidi(saved.clone()), 0.0).unwrap();
+        e.handle(Command::Operator { on: true, pin: String::new() }, 0.0).unwrap();
+        let core = crate::core::Core::start(e);
+        let mut app = crate::app::App::new(core.clone(), crate::update::Updater::new());
+        let (tx, rx) = channel();
+        app.midi = Some(Midi {
+            rx,
+            names: vec![],
+            #[cfg(windows)]
+            _ins: vec![],
+            #[cfg(windows)]
+            out: None,
+        });
+        let ctx = egui::Context::default();
+
+        app.midi_learn = Some("blackout".into());
+        tx.send(("cc:0:48".into(), MidiValue::Level(0))).unwrap();
+        app.midi_tick(&ctx);
+        assert_eq!(app.v.midi, saved, "оператор не змінює прив'язок");
+        assert_eq!(app.v.show.master, 0, "повзунок виконує свою дію");
+
+        // після виходу з режиму старе «Навчити» не оживає, а нове працює
+        assert!(app.send(Command::Operator { on: false, pin: String::new() }));
+        assert_eq!(app.midi_learn, None);
+        app.midi_learn = Some("blackout".into());
+        tx.send(("cc:0:48".into(), MidiValue::Level(0))).unwrap();
+        app.midi_tick(&ctx);
+        assert_eq!(app.v.midi, vec![bind("cc:0:48", "blackout")]);
+        core.shutdown(false);
+    }
+}

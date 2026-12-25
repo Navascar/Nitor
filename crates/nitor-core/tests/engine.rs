@@ -632,6 +632,47 @@ fn scene_with(effect: serde_json::Value, items: serde_json::Value) -> serde_json
 }
 
 #[test]
+fn oversized_scene_file_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.nitor");
+    let limit = 4 * 1024 * 1024;
+    std::fs::write(&path, format!("{{}}{}", " ".repeat(limit - 2))).unwrap();
+    assert_eq!(scene_file::read(&path).unwrap(), json!({}));
+    std::fs::write(&path, format!("{{}}{}", " ".repeat(limit - 1))).unwrap();
+    assert!(scene_file::read(&path).unwrap_err().0.contains("завеликий"));
+
+    // понад 300 КБ ролей на прилад: один вміщується в межу, два разом — уже ні
+    let heavy = format!("macro:0;1:e::{}", "x".repeat(300_000));
+    let item = |a: u16, role: &str| json!({"id": a.to_string(), "state": {}, "address": a, "channels": [role]});
+    import(&mut Engine::new(), &scene_with(json!(null), json!([item(1, &heavy)]))).unwrap();
+    let many = format!("macro:0{}", ";1:e::x".repeat(256));
+    for (data, why) in [
+        (scene_with(json!(null), json!([item(1, &heavy), item(2, &heavy)])), "описи каналів"),
+        (scene_with(json!(null), json!([item(1, &many)])), "описи каналів"),
+        (scene_with(json!(null), json!(vec![json!({}); 513])), "забагато"),
+        (scene_with(json!({"type": "rainbow", "ids": vec!["f1"; 513]}), json!([])), "забагато"),
+    ] {
+        let mut e = Engine::new();
+        assert!(import(&mut e, &data).unwrap_err().0.contains(why));
+        assert!(e.show.fixtures.is_empty(), "нічого не додано");
+    }
+}
+
+#[test]
+fn scene_file_long_names_are_cut() {
+    let long = "я".repeat(5000);
+    let model = json!({"m": long, "n": long, "mode": long});
+    let items = json!([{"id": "1", "state": {}, "address": 1, "channels": ["dim"], "profile": long, "model": model}]);
+    let mut e = Engine::new();
+    import(&mut e, &scene_with(json!(null), items)).unwrap();
+    let f = &e.show.fixtures[0];
+    let m = f.model.as_ref().unwrap();
+    for name in [&f.profile, &m.m, &m.n, &m.mode] {
+        assert_eq!(name.chars().count(), 200);
+    }
+}
+
+#[test]
 fn scene_file_with_broken_effect_does_not_freeze_light() {
     for effect in [
         json!({"type": "rainbow", "ids": ["f1"], "speed": "fast", "spread": null, "colors": ["#00ff00", 5, "zzz"]}),
@@ -1035,6 +1076,25 @@ fn deleting_several_fixtures_is_one_undo_step() {
     assert_eq!(e.can_undo(), Some("delete_fixtures"));
     ok(&mut e, Command::Undo);
     assert_eq!(e.show.fixtures.len(), 3, "одне скасування повертає обидва прилади");
+}
+
+#[test]
+fn scene_effect_ids_lose_repeats() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut e = Engine::load(&path);
+    let a = add(&mut e, "RGB (3 кан.)", 1);
+    let b = add(&mut e, "RGB (3 кан.)", 4);
+    let repeated = ids(&[&b, &a, &b, &a, &b]);
+    let data = json!({"format": "nitor-scene", "version": 2, "name": "Чужа",
+        "fixtures": [{"id": a, "state": {}}, {"id": b, "state": {}}],
+        "effect": {"type": "chase", "by_segment": false, "ids": repeated}});
+    import(&mut e, &data).unwrap();
+    assert_eq!(e.show.scenes["Чужа"].effect.as_ref().unwrap().ids, [b.clone(), a.clone()]);
+    // сцена з повторами, яку в config.json записала попередня версія, чиста ще до виклику
+    e.show.scenes["Чужа"].effect.as_mut().unwrap().ids = repeated;
+    e.save(0.0).unwrap();
+    assert_eq!(Engine::load(&path).show.scenes["Чужа"].effect.as_ref().unwrap().ids, [b, a]);
 }
 
 #[test]

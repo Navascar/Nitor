@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::effects::Effect;
 use crate::engine::{Engine, Prefs, Scene, StaticColor, check_hotkeys, default_static_colors};
 use crate::fixtures::{Fixture, Profiles, default_profiles, presets_of};
 use crate::library::{RECENT_LIMIT, Recent};
@@ -159,6 +160,10 @@ impl Engine {
             }
         }
         self.show.scenes = cfg.scenes;
+        // стара версія могла записати сцену з тисячами повторів id: чистимо тут, бо чекати виклику сцени пізно
+        for s in self.show.scenes.values_mut() {
+            s.effect = s.effect.take().map(Effect::clamped);
+        }
         // палітра — завжди стандартний набір (новіші версії можуть його розширити) і після нього
         // кольори, які зберіг користувач; кольори старого стандартного набору вже є серед стандартних
         let mut colors = default_static_colors();

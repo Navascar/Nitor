@@ -20,6 +20,13 @@ fn main() {
     enc.write_all(&data).unwrap();
     std::fs::write(&out, enc.finish().unwrap()).unwrap();
 
+    // DLL — лише з System32 (0x800), а не з теки інсталятора. Тут — ті, що Windows вантажить ще до main; решту
+    // обмежує sys::system_dlls_only. Вбудований маніфест не дає обійти це файлами Nitor-Setup.exe.local і .manifest
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+    }
+
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();

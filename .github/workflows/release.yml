@@ -73,6 +73,8 @@ jobs:
           cargo build --locked --release -p nitor
           if ($LASTEXITCODE) { exit 1 }
           $env:NITOR_APP_EXE = "$pwd\target\release\nitor.exe"
+          # інсталятор бере DLL лише з System32 (nitor-setup/build.rs), а VCRUNTIME140.dll там є не в кожного
+          $env:RUSTFLAGS = '-C target-feature=+crt-static'
           cargo build --locked --release -p nitor-setup
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target\release\Nitor-Setup.exe Nitor-Setup.exe

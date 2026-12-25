@@ -482,6 +482,7 @@ impl App {
         let Some(mut d) = self.ui_dlg.take() else { return };
         let mut result: Option<bool> = None;
         let mut alt: Option<Act> = None;
+        let mut pin_field = None;
         let close = modal(ctx, "ui-dlg", 440.0, |ui| {
             ui.label(RichText::new(&d.title).font(bold(FS_LG)));
             ui.add_space(S2);
@@ -498,6 +499,7 @@ impl App {
                 } else {
                     widgets::input_secret(ui, text, "", w, false)
                 };
+                pin_field = secret.then_some(r.id);
                 if !d.focused {
                     r.request_focus();
                     if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
@@ -506,6 +508,10 @@ impl App {
                             egui::text::CCursor::new(text.chars().count()),
                         );
                         st.cursor.set_char_range(Some(all));
+                        if secret {
+                            // вікна PIN мають спільне поле: Ctrl+Z не має повернути PIN із попереднього вікна
+                            st.clear_undoer();
+                        }
                         st.store(ui.ctx(), r.id);
                     }
                     d.focused = true;
@@ -535,6 +541,13 @@ impl App {
                 }
             });
         });
+        if result.is_some() || alt.is_some() || close {
+            // PIN не лишається в пам'яті поля після закриття вікна
+            if let Some((id, mut st)) = pin_field.and_then(|id| Some((id, egui::TextEdit::load_state(ctx, id)?))) {
+                st.clear_undoer();
+                st.store(ctx, id);
+            }
+        }
         if let Some(act) = alt {
             self.act(ctx, act);
             return;
@@ -1421,8 +1434,8 @@ impl App {
                 ui,
                 widgets::Tone::Warn,
                 "Спершу задайте PIN",
-                "Пульт відкривається лише за PIN. PIN задають разом із режимом оператора: налаштування закриються, \
-                 і з'явиться вікно для PIN.",
+                "Пульт відкривається лише за PIN від 6 цифр. PIN задають разом із режимом оператора: налаштування \
+                 закриються, і з'явиться вікно для PIN.",
                 Some("Задати PIN"),
             );
             if go {
@@ -1460,7 +1473,8 @@ impl App {
         };
         let url = format!("http://{ip}:{}/", srv.port);
         ui.label(widgets::muted(
-            "PIN передається мережею без шифрування. Користуйтеся окремою Wi-Fi для світла, а не гостьовою.",
+            "Пульт приймає лише PIN від 6 цифр: коротший замініть, увімкнувши режим оператора з новим. \
+             PIN передається мережею без шифрування. Користуйтеся окремою Wi-Fi для світла, а не гостьовою.",
         ));
         ui.add_space(S3);
         ui.label(RichText::new("Відкрийте на телефоні:").size(FS_MD));
@@ -2702,5 +2716,72 @@ mod tests {
         assert!(tab_matches(Tab::General, "автозапуск"));
         // назви дій гарячих клавіш ведуть на вкладку клавіш
         assert!(tab_matches(Tab::Keys, "інвертувати"));
+    }
+
+    #[test]
+    fn undo_does_not_bring_pin_into_next_prompt() {
+        use egui::{Key, Modifiers};
+        let mut e = nitor_core::Engine::new();
+        e.output_cfg = OutputConfig::None;
+        let core = crate::core::Core::start(e);
+        let mut app = App::new(core.clone(), crate::update::Updater::new());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        apply(&ctx);
+        let mut t = 0.0;
+        // кадр за 2 с після попереднього: за цей час egui встигає записати крок скасування
+        let mut frame = |app: &mut App, events: Vec<egui::Event>| {
+            t += 2.0;
+            let input = egui::RawInput { events, time: Some(t), ..Default::default() };
+            let _ = ctx.run(input, |ctx| app.dialogs(ctx));
+        };
+        let key = |key, modifiers| {
+            vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]
+        };
+        let typed = |app: &App| app.ui_dlg.as_ref().and_then(|d| d.input.clone());
+        let focused = || ctx.memory(|m| m.focused());
+
+        // PIN набрано, а вікно зникло: скасовано, замінено підтвердженням виходу, підтверджено
+        for how in ["Esc", "заміна", "Enter"] {
+            app.act(&ctx, Act::AskOperator);
+            frame(&mut app, vec![]);
+            let field = focused().expect("поле PIN у фокусі");
+            frame(&mut app, key(Key::Z, Modifiers::COMMAND));
+            assert_eq!(typed(&app).as_deref(), Some(""), "{how}: PIN із попереднього вікна");
+            frame(&mut app, vec![egui::Event::Text("1234".into())]);
+            frame(&mut app, vec![]);
+            // у тому самому вікні Ctrl+Z працює й після того, як фокус пішов і повернувся
+            frame(&mut app, key(Key::Tab, Modifiers::NONE));
+            frame(&mut app, vec![]);
+            assert_ne!(focused(), Some(field));
+            frame(&mut app, key(Key::Tab, Modifiers::SHIFT));
+            frame(&mut app, vec![]);
+            assert_eq!(focused(), Some(field));
+            assert_eq!(typed(&app).as_deref(), Some("1234"));
+            frame(&mut app, key(Key::Z, Modifiers::COMMAND));
+            assert_eq!(typed(&app).as_deref(), Some(""), "{how}: Ctrl+Z після повернення фокуса");
+            frame(&mut app, vec![egui::Event::Text("1234".into())]);
+            frame(&mut app, vec![]);
+            match how {
+                "Esc" => frame(&mut app, key(Key::Escape, Modifiers::NONE)),
+                "Enter" => frame(&mut app, key(Key::Enter, Modifiers::NONE)),
+                _ => app.request_close(),
+            }
+            assert_eq!(typed(&app), None, "{how}: вікно PIN закрито");
+            if how != "заміна" {
+                let undo = egui::TextEdit::load_state(&ctx, field).unwrap().undoer();
+                assert!(!undo.has_undo(&Default::default()), "{how}: PIN лишився в пам'яті поля");
+            }
+            frame(&mut app, vec![]);
+        }
+        assert!(app.v.operator && app.v.has_pin);
+
+        app.act(&ctx, Act::AskExitOperator);
+        frame(&mut app, vec![]);
+        frame(&mut app, key(Key::Z, Modifiers::COMMAND));
+        assert_eq!(typed(&app).as_deref(), Some(""), "PIN із вікна ввімкнення");
+        frame(&mut app, key(Key::Enter, Modifiers::NONE));
+        assert!(app.v.operator, "без PIN режим оператора лишається");
+        core.shutdown(false);
     }
 }

@@ -1,5 +1,6 @@
 //! Динамічні ефекти. Кожен ефект — чиста функція часу та позиції приладу в групі.
 
+use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 
 use crate::Rgb;
@@ -145,6 +146,8 @@ impl Effect {
         self.speed = num(self.speed, 0.5, SPEED_MIN, SPEED_MAX);
         self.spread = num(self.spread, 1.0, 0.0, 1.0);
         self.colors.truncate(PALETTE_MAX);
+        // список проходять щокадру й копіюють зі станом, тож повтори з чужого файлу підвісили б світло
+        self.ids = self.ids.into_iter().collect::<IndexSet<_>>().into_iter().collect();
         self
     }
 }

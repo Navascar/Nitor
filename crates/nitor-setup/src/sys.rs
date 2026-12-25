@@ -27,6 +27,7 @@ mod imp {
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
     };
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
     use windows::Win32::System::Threading::{
         EVENT_MODIFY_STATE, OpenEventW, OpenMutexW, OpenProcess, PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE,
         SetEvent, WaitForSingleObject,
@@ -37,6 +38,12 @@ mod imp {
         SHChangeNotify, SHGetKnownFolderPath, ShellLink,
     };
     use windows::core::{GUID, HSTRING, Interface, PROPVARIANT};
+
+    /// DLL за назвою (vulkan-1.dll, d3d12.dll…) — лише з System32: інакше Windows спершу шукає їх у теці
+    /// інсталятора, а в «Завантаження» будь-який сайт може підкласти свій файл.
+    pub fn system_dlls_only() {
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.expect("SetDefaultDllDirectories");
+    }
 
     fn known(id: &GUID) -> Option<PathBuf> {
         unsafe {
@@ -174,6 +181,7 @@ mod imp {
 mod imp {
     use super::*;
 
+    pub fn system_dlls_only() {}
     pub fn desktop_link() -> Option<PathBuf> {
         None
     }

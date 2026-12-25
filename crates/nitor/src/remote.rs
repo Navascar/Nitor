@@ -3,11 +3,11 @@
 //! Blackout і «Спалах». Сторінка генерується тут; JavaScript — лише утримання «Спалаху» й повзунок.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::{IpAddr, TcpListener, TcpStream};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use nitor_core::engine::{FlashSource, StaticSource};
@@ -17,6 +17,8 @@ use crate::core::Core;
 
 /// Порт пульта за замовчуванням.
 pub const PORT: u16 = 8820;
+/// Пульт приймає PIN лише від стількох цифр: коротший підбирають мережею за дні чи тижні (режим оператора — від 4).
+const PIN_MIN: usize = 6;
 /// Невдалих спроб PIN з одного пристрою до паузи.
 const TRIES: u32 = 5;
 /// Невдалих спроб з усіх пристроїв разом за `ALL_WINDOW` до спільної паузи такої ж довжини.
@@ -41,21 +43,31 @@ impl Server {
             std::io::ErrorKind::AddrInUse => "зайнятий іншою програмою — виберіть інший".to_string(),
             _ => nitor_core::error::io_text(&e),
         })?;
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = channel::<Job>();
         let s = stop.clone();
         std::thread::Builder::new()
+            .name("remote-accept".into())
+            .spawn(move || accept(&listener, &tx, &s))
+            .map_err(|e| e.to_string())?;
+        // вже тут: якщо другий потік не запуститься, Drop зупинить перший і звільнить порт
+        let server = Server { port, stop };
+        let s = server.stop.clone();
+        std::thread::Builder::new()
             .name("remote".into())
-            .spawn(move || serve(&listener, &core, &s))
+            .spawn(move || serve(&rx, &core, &s))
             .map_err(|e| e.to_string())?;
         log::info!("Пульт з телефона: порт {port}");
-        Ok(Server { port, stop })
+        Ok(server)
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // accept() чекає без тайм-ауту: з'єднання із собою будить його, і порт звільняється. Не вдалося через повну
+        // чергу — його розбудять з'єднання з цієї черги.
+        let _ = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, self.port).into(), Duration::from_millis(200));
     }
 }
 
@@ -123,41 +135,53 @@ struct State {
 /// Прочитаний запит чекає на відповідь; `Arc` — зайняте місце пристрою.
 type Job = (TcpStream, IpAddr, Req, Arc<()>);
 
-/// Запити читаються в окремих потоках (мовчазне з'єднання нікого не затримує), а виконуються тут по одному.
-fn serve(listener: &TcpListener, core: &Core, stop: &AtomicBool) {
-    let mut st = State::default();
-    let (tx, rx) = channel::<Job>();
+/// Приймає з'єднання у власному потоці без пауз: зайві відкидаються одразу й не накопичуються в черзі системи,
+/// де вони витісняли б з'єднання телефона.
+fn accept(listener: &TcpListener, tx: &Sender<Job>, stop: &AtomicBool) {
     let mut open: Vec<(IpAddr, Arc<()>)> = vec![];
+    while !stop.load(Ordering::Relaxed) {
+        let (conn, addr) = match listener.accept() {
+            Ok(c) => c,
+            // пристрій обірвав з'єднання ще в черзі — чекати нема чого
+            Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::ConnectionReset) => continue,
+            // решта (наприклад, вичерпані ресурси) — пауза, щоб не крутитися впусту
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+        };
+        let ip = addr.ip();
+        open.retain(|(_, slot)| Arc::strong_count(slot) > 1);
+        if open.len() >= MAX_CONNS || open.iter().filter(|(i, _)| *i == ip).count() >= MAX_PER_IP {
+            continue;
+        }
+        let slot = Arc::new(());
+        open.push((ip, slot.clone()));
+        let tx = tx.clone();
+        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || match receive(conn) {
+            Ok(Some((conn, req))) => {
+                let _ = tx.send((conn, ip, req, slot));
+            }
+            Ok(None) => {}
+            Err(e) => log::debug!("Пульт: {e}"),
+        });
+    }
+}
+
+/// Запити читаються в окремих потоках (мовчазне з'єднання нікого не затримує), а виконуються тут по одному.
+fn serve(rx: &Receiver<Job>, core: &Core, stop: &AtomicBool) {
+    let mut st = State::default();
     while !stop.load(Ordering::Relaxed) {
         if st.flash_until.is_some_and(|t| Instant::now() > t) {
             st.flash_until = None;
             let _ = core.send(Command::Flash(None));
         }
-        // не більше за раз, щоб потік з'єднань не відклав відповіді й кінець «Спалаху»
-        for _ in 0..MAX_CONNS {
-            let Ok((conn, addr)) = listener.accept() else { break };
-            let ip = addr.ip();
-            open.retain(|(_, slot)| Arc::strong_count(slot) > 1);
-            if open.len() >= MAX_CONNS || open.iter().filter(|(i, _)| *i == ip).count() >= MAX_PER_IP {
-                continue;
-            }
-            let slot = Arc::new(());
-            open.push((ip, slot.clone()));
-            let tx = tx.clone();
-            let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || match receive(conn) {
-                Ok(Some((conn, req))) => {
-                    let _ = tx.send((conn, ip, req, slot));
-                }
-                Ok(None) => {}
-                Err(e) => log::debug!("Пульт: {e}"),
-            });
-        }
-        let mut next = rx.recv_timeout(Duration::from_millis(20)).ok();
-        while let Some((mut conn, ip, req, _slot)) = next {
+        let first = rx.recv_timeout(Duration::from_millis(20)).ok();
+        // не більше за раз, щоб потік запитів не відклав кінець «Спалаху»
+        for (mut conn, ip, req, _slot) in first.into_iter().chain(rx.try_iter()).take(MAX_CONNS) {
             if let Err(e) = handle(&mut conn, ip, &req, core, &mut st) {
                 log::debug!("Пульт: {e}");
             }
-            next = rx.try_recv().ok();
         }
     }
     if st.flash_until.is_some() {
@@ -294,13 +318,20 @@ fn handle(conn: &mut TcpStream, ip: IpAddr, req: &Req, core: &Core, st: &mut Sta
                 return respond(conn, "200 OK", "", &login(Some(&text)));
             }
             let pin = field(&req.body, "pin").unwrap_or_default();
-            let ok = {
+            // відповідь залежить лише від довжини введеного, тож нічого не каже про сам PIN
+            let short = pin.trim().len() < PIN_MIN;
+            let ok = !short && {
                 let s = core.lock();
                 s.engine.pin.is_some() && s.engine.pin_ok(&pin)
             };
             if !ok {
                 st.guard.fail(ip, Instant::now());
-                return respond(conn, "200 OK", "", &login(Some("Неправильний PIN.")));
+                let text = if short {
+                    "PIN для пульта — від 6 цифр. Якщо ваш коротший, задайте новий на комп'ютері."
+                } else {
+                    "Неправильний PIN."
+                };
+                return respond(conn, "200 OK", "", &login(Some(text)));
             }
             st.guard.ok(ip);
             let token = uuid::Uuid::new_v4().simple().to_string();
@@ -373,9 +404,8 @@ fn act(core: &Core, st: &mut State, body: &str) {
         }
     };
     if let Some(c) = cmd {
-        if let Err(e) = core.send(c) {
-            log::warn!("Пульт: {e}");
-        }
+        // помилку (сцени чи кольору вже немає) не журналюємо на жодному рівні: інакше телефон витіснить нею інші записи
+        let _ = core.send(c);
     }
 }
 
@@ -548,7 +578,7 @@ mod tests {
     fn silent_connections_do_not_block() {
         let mut e = nitor_core::Engine::new();
         e.output_cfg = nitor_core::outputs::OutputConfig::None;
-        e.handle(Command::SetPin("1234".into()), 0.0).unwrap();
+        e.handle(Command::SetPin("123456".into()), 0.0).unwrap();
         let core = Core::start(e);
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let _srv = Server::start(core.clone(), port).unwrap();
@@ -563,10 +593,38 @@ mod tests {
         };
         let _silent: Vec<_> = (0..5).map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
         let t = Instant::now();
-        assert!(ask("0000").contains("Неправильний PIN"));
-        assert!(ask("1234").contains("Set-Cookie: nitor="));
+        assert!(ask("000000").contains("Неправильний PIN"));
+        assert!(ask("123456").contains("Set-Cookie: nitor="));
         assert!(t.elapsed() < Duration::from_secs(2), "мовчазні з'єднання затримали пульт: {:?}", t.elapsed());
+        // правильний, але короткий PIN режиму оператора пульт не відкриває
+        core.send(Command::SetPin("12345".into())).unwrap();
+        let out = ask("12345");
+        assert!(out.contains("від 6 цифр") && !out.contains("Set-Cookie"), "{out}");
         core.shutdown(false);
+    }
+
+    #[test]
+    fn excess_connections_are_dropped_without_serve_loop() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let server = Server { port: addr.port(), stop: stop.clone() };
+        let (tx, _rx) = channel();
+        let acceptor = std::thread::spawn(move || accept(&listener, &tx, &stop));
+        let _held: Vec<_> = (0..MAX_PER_IP).map(|_| TcpStream::connect(addr).unwrap()).collect();
+        let t = Instant::now();
+        for n in 0..500 {
+            let mut c = TcpStream::connect(addr).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            assert!(matches!(c.read(&mut [0]), Ok(0)), "зайве з'єднання {n} не закрите");
+        }
+        assert!(t.elapsed() < Duration::from_secs(2), "приймання з паузами: {:?}", t.elapsed());
+        drop(server);
+        let t = Instant::now();
+        while !acceptor.is_finished() {
+            assert!(t.elapsed() < Duration::from_secs(2), "вимкнений пульт досі тримає порт");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

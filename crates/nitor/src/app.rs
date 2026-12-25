@@ -804,6 +804,10 @@ impl App {
 
     /// MIDI: порти відкриваються лише з прив'язками чи в навчанні; повідомлення — у дії.
     pub fn midi_tick(&mut self, ctx: &Context) {
+        // незавершене «Навчити» не переходить у режим оператора: його кнопка переписала б прив'язку
+        if self.v.operator {
+            self.midi_learn = None;
+        }
         if self.midi.is_none() && self.midi_error.is_empty() && (!self.v.midi.is_empty() || self.midi_learn.is_some()) {
             self.midi_connect(ctx);
         }
@@ -1227,8 +1231,9 @@ impl App {
             }),
             Act::AskOperator => {
                 let mut d = UiDlg::prompt("Увімкнути режим оператора", "", Act::EnterOperator(String::new()));
-                d.text = "Лишаться сцени, кольори палітри, групи й майстер. PIN — від 4 до 8 цифр. \
-                          Без PIN вийти можна, утримуючи кнопку виходу 3 секунди."
+                d.text = "Лишаться сцени, кольори палітри, групи й майстер. PIN — від 4 до 8 цифр, \
+                          а для пульта з телефона — щонайменше 6. Без PIN вийти можна, утримуючи кнопку виходу \
+                          3 секунди."
                     .into();
                 d.ok = "Увімкнути".into();
                 self.ui_dlg = Some(d);
@@ -1300,10 +1305,9 @@ impl App {
         else {
             return;
         };
-        let data = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-        match data {
-            None => self.toast("Це не файл сцени Nitor", false),
-            Some(data) => {
+        match scene_file::read(&path) {
+            Err(e) => self.toast(&e.0, false),
+            Ok(data) => {
                 self.send(Command::ImportScene { data, name: None, file: Some(path.display().to_string()) });
             }
         }
@@ -1363,12 +1367,14 @@ impl App {
         }
         let a = match id {
             "blackout" => Act::Blackout,
-            "deleteFixtures" => Act::DeleteSelected,
             "clear" => Act::Clear,
             "effectStop" => Act::StopEffect,
             "selectAll" => Act::SelectAll,
             "selectNone" => Act::SelectNone,
             "selectInvert" => Act::SelectInvert,
+            // усе, що нижче, змінює патч чи налаштування — не для режиму оператора
+            _ if self.v.operator => return,
+            "deleteFixtures" => Act::DeleteSelected,
             "undo" => Act::Undo,
             "redo" => Act::Redo,
             "settings" => Act::OpenSettings(None),

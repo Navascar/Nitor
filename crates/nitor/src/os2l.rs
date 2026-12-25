@@ -145,11 +145,24 @@ fn read(conn: &Conn, core: &Core, stop: &AtomicBool) {
     let mut raw: Vec<u8> = vec![];
     let mut chunk = [0u8; 4096];
     let mut budget = Budget { left: BURST, at: Instant::now() };
+    let mut greeted = false;
     // доступ з мережі могли вимкнути посеред з'єднання
     while !stop.load(Ordering::Relaxed) && (conn.local || core.lock().engine.os2l_lan) {
         match (&conn.stream).read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
+                // OS2L починається з «{», а HTTP і TLS з браузера — ніколи: інакше будь-яка сторінка слала б команди
+                if !greeted {
+                    match chunk[..n].iter().find(|b| !b.is_ascii_whitespace()) {
+                        Some(b'{') => greeted = true,
+                        Some(_) => {
+                            log::warn!("OS2L: це не повідомлення OS2L — з'єднання закрито");
+                            let _ = conn.stream.shutdown(Shutdown::Both);
+                            break;
+                        }
+                        None => {}
+                    }
+                }
                 // літера UTF-8 може розірватися між шматками — недочитаний кінець чекає наступного
                 raw.extend_from_slice(&chunk[..n]);
                 let ok = match std::str::from_utf8(&raw) {
@@ -195,6 +208,8 @@ fn handle(core: &Core, m: Os2l) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
 
     #[test]
@@ -203,6 +218,28 @@ mod tests {
         assert!(is_local(ip("127.0.0.1"), ip("127.0.0.1")));
         assert!(is_local(ip("192.168.1.5"), ip("192.168.1.5")), "VirtualDJ на цьому ж комп'ютері через адресу з mDNS");
         assert!(!is_local(ip("192.168.1.9"), ip("192.168.1.5")));
+    }
+
+    #[test]
+    fn browser_request_is_not_os2l() {
+        let mut e = nitor_core::Engine::new();
+        e.output_cfg = nitor_core::outputs::OutputConfig::None;
+        let core = Core::start(e);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        // чи дійшло з надісланого хоч одне повідомлення OS2L
+        let spoke = |sent: String| {
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            client.write_all(sent.as_bytes()).unwrap();
+            client.shutdown(Shutdown::Write).unwrap();
+            let conn = Conn { stream: listener.accept().unwrap().0, local: true, spoke: AtomicBool::new(false) };
+            read(&conn, &core, &AtomicBool::new(false));
+            conn.spoke.into_inner()
+        };
+        let beat = r#"{"evt":"beat"}"#;
+        assert!(spoke(format!(" \r\n{beat}")));
+        // набивка пробілами доводить JSON до окремого читання, вже без заголовка HTTP
+        assert!(!spoke(format!("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n{}{beat}", " ".repeat(8192))));
+        core.shutdown(false);
     }
 
     #[test]
