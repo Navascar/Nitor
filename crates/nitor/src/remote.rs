@@ -433,7 +433,7 @@ fn act(core: &Core, st: &mut State, body: &str) {
     };
     if let Some(c) = cmd {
         // помилку (сцени чи кольору вже немає) не журналюємо на жодному рівні: інакше телефон витіснить нею інші записи
-        let _ = core.send(c);
+        let _ = core.send_remote(c);
     }
 }
 

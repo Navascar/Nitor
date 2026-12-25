@@ -414,6 +414,48 @@ fn undo_redo() {
 }
 
 #[test]
+fn network_commands_keep_operator_undo() {
+    let mut e = Engine::new();
+    let fx = add(&mut e, "RGB (3 кан.)", 1);
+    let color = |v| Command::SetColor { ids: ids(&[&fx]), values: ColorValues { g: Some(v), ..Default::default() } };
+    let scene = |n: &str| Command::RecallScene { name: n.into(), fade: 0.0 };
+    ok(&mut e, color(10));
+    ok(&mut e, Command::SaveScene { name: "А".into(), with_effect: false });
+    e.handle(color(200), 10.0).unwrap();
+    ok(&mut e, Command::SaveScene { name: "Б".into(), with_effect: false });
+    ok(&mut e, Command::DeleteScene { name: "Б".into() });
+    ok(&mut e, Command::Undo);
+    // виклик з мережі скасовується одним кроком і не зачіпає «Повторити»; повторний без змін кроку не лишає
+    for _ in 0..3 {
+        e.handle_remote(scene("А"), 20.0).unwrap();
+    }
+    assert_eq!((e.fixture(&fx).unwrap().g, e.can_redo()), (10, Some("delete_scene")));
+    ok(&mut e, Command::Undo);
+    assert_eq!((e.fixture(&fx).unwrap().g, e.can_undo()), (200, Some("save_scene")));
+    ok(&mut e, Command::DeleteFixtures { ids: ids(&[&fx]) });
+    ok(&mut e, Command::Undo);
+    ok(&mut e, Command::DeleteScene { name: "Б".into() });
+    ok(&mut e, Command::Undo);
+    ok(&mut e, Command::SetMaster(77));
+    // потік з мережі посеред руху повзунка: крок оператора лишається, а історія не росте без межі
+    for i in 0..500 {
+        let t = 30.0 + i as f64 * 0.05;
+        e.handle_remote(scene(if i % 2 == 0 { "А" } else { "Б" }), t).unwrap();
+        e.handle(color((i % 250) as u8), t + 0.01).unwrap();
+    }
+    let mut steps = vec![];
+    while let Some(s) = e.can_undo() {
+        steps.push(s);
+        ok(&mut e, Command::Undo);
+    }
+    assert!(steps.len() <= 2 * nitor_core::engine::UNDO_LIMIT, "{}", steps.len());
+    for own in ["set_master", "save_scene", "add_fixture"] {
+        assert!(steps.contains(&own), "крок оператора {own} витіснено");
+    }
+    assert!(e.show.fixtures.is_empty(), "скасовано до самого початку");
+}
+
+#[test]
 fn undo_keeps_discrete_actions_separate() {
     let mut e = Engine::new();
     add(&mut e, "RGB (3 кан.)", 1);

@@ -56,6 +56,12 @@ impl Core {
         Ok(s.engine.pop_notice())
     }
 
+    /// Команда з мережі (VirtualDJ, телефон) — не витісняє історії скасування оператора.
+    pub fn send_remote(&self, cmd: Command) -> Result<(), String> {
+        let now = self.now();
+        self.lock().engine.handle_remote(cmd, now).map_err(|e| e.0)
+    }
+
     fn run(&self) {
         let period = Duration::from_secs_f64(1.0 / FPS);
         let mut minute = None;

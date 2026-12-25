@@ -694,6 +694,14 @@ struct Fade {
     targets: Vec<(String, SceneState, SceneState)>,
 }
 
+/// Крок скасування: стан до дії.
+struct Step {
+    name: &'static str,
+    show: Show,
+    /// Дія з мережі (VirtualDJ, телефон): такі кроки мають власну межу й не витісняють кроків оператора.
+    remote: bool,
+}
+
 /// Живий колір приладу для превʼю: RGBW на кожен сегмент.
 pub type Live = IndexMap<String, Vec<[u8; 4]>>;
 
@@ -756,10 +764,13 @@ pub struct Engine {
     fade: Option<Fade>,
     dirty: bool,
     last_save: f64,
-    undo: Vec<(&'static str, Show)>,
-    redo: Vec<(&'static str, Show)>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     undo_key: Option<String>,
     undo_t: f64,
+    /// Те саме, що `undo_key` й `undo_t`, лише для команд самого оператора.
+    own_key: Option<String>,
+    own_t: f64,
     pub(crate) notice: Option<String>,
     /// Назва останньої скасованої / повтореної дії.
     pub last_undo: Option<&'static str>,
@@ -838,6 +849,8 @@ impl Engine {
             redo: vec![],
             undo_key: None,
             undo_t: f64::NEG_INFINITY,
+            own_key: None,
+            own_t: f64::NEG_INFINITY,
             notice: None,
             last_undo: None,
         }
@@ -957,11 +970,11 @@ impl Engine {
     }
 
     pub fn can_undo(&self) -> Option<&'static str> {
-        self.undo.last().map(|u| u.0)
+        self.undo.last().map(|u| u.name)
     }
 
     pub fn can_redo(&self) -> Option<&'static str> {
-        self.redo.last().map(|u| u.0)
+        self.redo.last().map(|u| u.name)
     }
 
     /// Повідомлення для того, хто надіслав останню команду.
@@ -972,16 +985,32 @@ impl Engine {
     // --------------------------------------------------------------- commands --
     /// Застосовує команду. Якщо команда не вдалася, стан лишається як був.
     pub fn handle(&mut self, cmd: Command, now: f64) -> Result<()> {
+        self.handle_from(cmd, now, false)
+    }
+
+    /// Команда з мережі (VirtualDJ, телефон): скасовується, як і будь-яка, але не витісняє кроків оператора,
+    /// не очищає «Повторити» й не лишає кроку, якщо нічого не змінила.
+    pub fn handle_remote(&mut self, cmd: Command, now: f64) -> Result<()> {
+        self.handle_from(cmd, now, true)
+    }
+
+    fn handle_from(&mut self, cmd: Command, now: f64, remote: bool) -> Result<()> {
         let name = cmd.name();
         let mut pushed = false;
         if !cmd.no_undo() {
             let key = cmd.merge_key();
-            if !cmd.mergeable() || self.undo_key.as_ref() != Some(&key) || now - self.undo_t > UNDO_MERGE_S {
-                self.undo.push((name, self.show.clone()));
-                if self.undo.len() > UNDO_LIMIT {
-                    self.undo.remove(0);
-                }
+            let same =
+                |k: &Option<String>, t: f64| cmd.mergeable() && k.as_ref() == Some(&key) && now - t <= UNDO_MERGE_S;
+            if !same(&self.undo_key, self.undo_t) {
+                // рух повзунка, який перервала команда з мережі, теж іде в її межу: інакше потік таких команд
+                // дробив би один рух на десятки кроків оператора
+                let remote = remote || same(&self.own_key, self.own_t);
+                self.undo.push(Step { name, show: self.show.clone(), remote });
                 pushed = true;
+            }
+            if !remote {
+                self.own_key = Some(key.clone());
+                self.own_t = now;
             }
             self.undo_key = Some(key);
             self.undo_t = now;
@@ -1006,13 +1035,22 @@ impl Engine {
         if let Err(e) = self.apply(cmd, now) {
             if pushed {
                 // команда не виконалась — і кроку скасування немає
-                let (_, snap) = self.undo.pop().expect("крок скасування");
-                self.show = snap;
+                self.show = self.undo.pop().expect("крок скасування").show;
                 self.undo_key = None;
             }
             return Err(e);
         }
-        if !no_undo {
+        if pushed {
+            let step = self.undo.last().expect("крок скасування");
+            if remote && step.show == self.show {
+                self.undo.pop();
+            } else if self.undo.iter().filter(|s| s.remote == step.remote).count() > UNDO_LIMIT {
+                let kind = step.remote;
+                let oldest = self.undo.iter().position(|s| s.remote == kind).expect("крок скасування");
+                self.undo.remove(oldest);
+            }
+        }
+        if !no_undo && !remote {
             self.redo.clear();
         }
         self.retime_effect(&prev, now);
@@ -1044,21 +1082,22 @@ impl Engine {
         self.fade = None;
         self.blackout_ramp = None;
         self.undo_key = None;
+        self.own_key = None;
     }
 
     fn apply(&mut self, cmd: Command, now: f64) -> Result<()> {
         match cmd {
             Command::Undo => {
-                let (name, snap) = self.undo.pop().ok_or_else(|| err!("Немає дій для скасування"))?;
-                self.redo.push((name, self.show.clone()));
-                self.restore(snap);
-                self.last_undo = Some(name);
+                let mut s = self.undo.pop().ok_or_else(|| err!("Немає дій для скасування"))?;
+                self.last_undo = Some(s.name);
+                self.restore(std::mem::replace(&mut s.show, self.show.clone()));
+                self.redo.push(s);
             }
             Command::Redo => {
-                let (name, snap) = self.redo.pop().ok_or_else(|| err!("Немає дій для повторення"))?;
-                self.undo.push((name, self.show.clone()));
-                self.restore(snap);
-                self.last_undo = Some(name);
+                let mut s = self.redo.pop().ok_or_else(|| err!("Немає дій для повторення"))?;
+                self.last_undo = Some(s.name);
+                self.restore(std::mem::replace(&mut s.show, self.show.clone()));
+                self.undo.push(s);
             }
             Command::SetColor { ids, values } => self.set_color(&ids, &values),
             Command::Preset { ids, n, speed } => self.preset(&ids, n, speed)?,
