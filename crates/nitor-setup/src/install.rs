@@ -130,6 +130,14 @@ pub fn uninstall_files(
     Ok(out)
 }
 
+/// Програму перенесли з `old` у `new`: прибирає стару копію. Теки даних не торкається: вона може бути й новою текою.
+pub fn remove_moved(old: &Path, new: &Path) -> Result<(), String> {
+    if same_file(old, new) || !old.join(APP_EXE).exists() {
+        return Ok(());
+    }
+    uninstall_files(old, old, &Removal::ProgramOnly, None).map(|_| ())
+}
+
 /// Файл, який кладе в теку програма чи інсталятор (з тимчасовими `.new`/`.old`, журналом і налаштуваннями).
 fn ours(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -143,11 +151,25 @@ fn ours(name: &str) -> bool {
     installed || data
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,
     }
+}
+
+/// Новий рядок автозапуску, якщо `value` веде на `old` (стару копію) чи на файл, якого вже немає: на звільнений
+/// шлях інший користувач комп'ютера міг би покласти свою програму. Параметри після шляху лишаються.
+/// Автозапуск іншої наявної копії не чіпаємо (`None`).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn moved_autostart(value: &str, old: &Path, new: &Path) -> Option<String> {
+    let (exe, args) = match value.trim_start().strip_prefix('"') {
+        Some(v) => v.split_once('"')?,
+        None => value.split_at(value.to_ascii_lowercase().find(".exe")? + 4),
+    };
+    let exe = Path::new(exe.trim());
+    let stale = exe.is_absolute() && (matches!(exe.try_exists(), Ok(false)) || same_file(exe, old));
+    (stale && exe != new).then(|| format!("\"{}\"{args}", new.display()))
 }
 
 /// Текст «Дані залишено: сцени, прилади…» для вікна видалення.
@@ -179,6 +201,38 @@ mod tests {
         assert_eq!(std::fs::read(app.join(UNINSTALL_EXE)).unwrap(), b"setup2");
         assert!(app.join(LICENSES).exists());
         assert!(!app.join("nitor.new").exists() && !app.join("nitor.old").exists());
+    }
+
+    #[test]
+    fn autostart_follows_moved_program() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = |dir: &str| d.path().join(dir).join(APP_EXE);
+        let (old, new, other, gone) = (exe("old"), exe("new"), exe("other"), exe("gone"));
+        [&old, &new, &other].into_iter().for_each(|p| touch(p));
+        let q = |p: &Path, args: &str| format!("\"{}\"{args}", p.display());
+        assert_eq!(moved_autostart(&q(&old, ""), &old, &new), Some(q(&new, "")));
+        assert_eq!(moved_autostart(&q(&gone, " --config \"a b\""), &old, &new), Some(q(&new, " --config \"a b\"")));
+        assert_eq!(moved_autostart(&format!("{} -v", gone.display()), &old, &new), Some(q(&new, " -v")), "без лапок");
+        assert_eq!(moved_autostart(&q(&other, " -v"), &old, &new), None, "автозапуск іншої копії");
+        assert_eq!(moved_autostart(&q(&new, ""), &old, &new), None);
+        assert_eq!(moved_autostart("\"nitor.exe\"", &old, &new), None, "неповний шлях");
+        assert_eq!(moved_autostart("", &old, &new), None);
+    }
+
+    /// Перенесення з власної теки назад у стандартну, де лежать і дані: щойно встановлене лишається.
+    #[test]
+    fn moving_into_data_folder_keeps_new_program() {
+        let d = tempfile::tempdir().unwrap();
+        let (old, data) = (d.path().join("old"), d.path().join("Nitor"));
+        install_files(&old, b"a", b"s").unwrap();
+        touch(&data.join("config.json"));
+        install_files(&data, b"b", b"s").unwrap();
+        remove_moved(&old, &data).unwrap();
+        assert!(!old.exists());
+        assert!(data.join(APP_EXE).exists() && data.join("config.json").exists());
+        // та сама тека, записана інакше
+        remove_moved(&data.join("..").join("Nitor"), &data).unwrap();
+        assert!(data.join(APP_EXE).exists());
     }
 
     #[test]

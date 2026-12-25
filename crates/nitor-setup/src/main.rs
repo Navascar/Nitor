@@ -119,12 +119,11 @@ fn run_install(job: &Shared, sc: Shortcuts, app_dir: PathBuf) -> Result<String, 
     install::install_files(&app_dir, &app, &setup)?;
     // програму перенесли в іншу теку — стара копія не лишається (дані лишаються в теці даних)
     let old = sys::program_dir();
-    if old != app_dir && old.join(APP_EXE).exists() {
-        if let Err(e) = install::uninstall_files(&old, &sys::app_dir(), &Removal::ProgramOnly, None) {
-            note(job, e);
-        }
+    if let Err(e) = install::remove_moved(&old, &app_dir) {
+        note(job, e);
     }
     let exe = app_dir.join(APP_EXE);
+    sys::move_autostart(&old.join(APP_EXE), &exe);
     step(job, "Ярлики", 0.75);
     for (want, link) in [(sc.desktop, sys::desktop_link()), (sc.start_menu, sys::start_menu_link())] {
         let Some(link) = link else { continue };
@@ -155,8 +154,11 @@ fn run_update(job: &Shared, pid: Option<u32>, app_dir: &Path) -> Result<(), Stri
     let app = install::payload()?;
     let setup = std::fs::read(std::env::current_exe().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     install::install_files(app_dir, &app, &setup)?;
+    // після перенесення старішим інсталятором автозапуск міг лишитися на видаленій копії
+    let exe = app_dir.join(APP_EXE);
+    sys::move_autostart(&exe, &exe);
     sys::register(app_dir, &sys::RegInfo { version: VERSION, size_kb: install::installed_size_kb(&app) })?;
-    sys::launch(&app_dir.join(APP_EXE))?;
+    sys::launch(&exe)?;
     note(job, "Оновлено, Nitor запущено");
     Ok(())
 }

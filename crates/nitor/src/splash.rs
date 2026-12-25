@@ -1,6 +1,8 @@
 //! Вікно запуску. Якщо є новіша версія, програма не відкривається, доки її не встановити: вікно
 //! показує, що нового, і кнопку «Оновити». Без оновлення вікно запуску не з'являється зовсім —
 //! одразу відкривається програма. Без інтернету або якщо оновлення не можна встановити — теж.
+//! Поки оновлення встановлюється чи коли воно не вдалося, програму можна відкрити й без нього: збій релізу
+//! чи мережі не має лишити подію без світла.
 //!
 //! Розмір вікна після появи не змінюємо (лише якщо вміст справді не вміщається): Windows на мить
 //! розтягує старий кадр на новий розмір, і це виглядає як збій.
@@ -17,6 +19,8 @@ use nitor_ui::widgets::{Kind, btn};
 pub const WIDTH: f32 = 560.0;
 /// Скільки найдовше чекаємо на перевірку оновлень, поки вікно програми ще приховане.
 const BOOT_WAIT: Duration = Duration::from_secs(3);
+/// Найбільша висота списку змін: довший прокручується, щоб кнопки не вийшли за край екрана.
+const NOTES_H: f32 = 320.0;
 /// Висота рядка кнопок унизу вікна запуску разом із лінією над ним.
 const FOOTER_H: f32 = 1.0 + 14.0 + CONTROL_H + 14.0;
 
@@ -50,7 +54,7 @@ pub fn splash_height(u: &UpdateInfo) -> f32 {
     let notes = short_notes(&u.notes, 6);
     // ~78 символів у рядку шириною 512 px шрифтом 12 px
     let lines: f32 = notes.lines().map(|l| (l.chars().count() as f32 / 78.0).ceil().max(1.0)).sum();
-    let notes_h = if notes.is_empty() { 0.0 } else { 20.0 + lines * 16.0 };
+    let notes_h = if notes.is_empty() { 0.0 } else { 20.0 + (lines * 16.0).min(NOTES_H) };
     let head = 44.0;
     let body = 18.0 + 27.0 + 6.0 + 2.0 * 16.0 + 18.0 + notes_h + 22.0;
     (head + body + FOOTER_H).ceil()
@@ -109,6 +113,7 @@ impl App {
         }
         let mut close = false;
         let mut update = false;
+        let mut skip = false;
         let mut dragged = false;
         let panel = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0_f32, LINE)))
@@ -183,7 +188,10 @@ impl App {
                                         .inner_margin(egui::Margin::symmetric(S3 as i8, S3 as i8))
                                         .show(ui, |ui| {
                                             ui.set_width(ui.available_width());
-                                            ui.label(RichText::new(notes).size(FS_SM));
+                                            egui::ScrollArea::vertical().max_height(NOTES_H).show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                ui.label(RichText::new(notes).size(FS_SM));
+                                            });
                                         });
                                 }
                             }
@@ -201,7 +209,8 @@ impl App {
                             SplashPhase::Open => {}
                         }
                     });
-                let with_footer = matches!(phase, SplashPhase::Update | SplashPhase::Failed);
+                let installing = phase == SplashPhase::Installing;
+                let with_footer = installing || matches!(phase, SplashPhase::Update | SplashPhase::Failed);
                 // скільки місця справді потрібно вмісту
                 // (за курсором: розмір панелі вже включає порожнє місце над кнопками)
                 let need = ui.cursor().top() - ui.max_rect().top() + if with_footer { FOOTER_H } else { 0.0 };
@@ -223,8 +232,16 @@ impl App {
                                     "Оновити"
                                 };
                                 let key = (phase == SplashPhase::Update).then(|| "Enter".to_string());
-                                update = btn(label).kind(Kind::Primary).key(key).show(ui).clicked();
-                                close = btn("Закрити").show(ui).clicked();
+                                if !installing {
+                                    update = btn(label).kind(Kind::Primary).key(key).show(ui).clicked();
+                                }
+                                if phase != SplashPhase::Update {
+                                    let on = u.status != Status::Restarting;
+                                    skip = btn("Відкрити без оновлення").enabled(on).show(ui).clicked();
+                                }
+                                if !installing {
+                                    close = btn("Закрити").show(ui).clicked();
+                                }
                             },
                         );
                     });
@@ -233,6 +250,10 @@ impl App {
             });
         if dragged {
             sp.moved = true;
+        }
+        if skip && self.updater.cancel() {
+            log::info!("Вікно запуску: програму відкрито без оновлення");
+            return true;
         }
         if update || (phase == SplashPhase::Update && ctx.input(|i| i.key_pressed(egui::Key::Enter))) {
             sp.requested = true;

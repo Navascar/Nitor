@@ -45,6 +45,8 @@ mod imp {
         unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.expect("SetDefaultDllDirectories");
     }
 
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
     fn known(id: &GUID) -> Option<PathBuf> {
         unsafe {
             let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -124,10 +126,25 @@ mod imp {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let _ = hkcu.delete_subkey_all(UNINST_KEY);
         // автозапуск, увімкнений у програмі («Налаштування → Розклад»)
-        if let Ok(run) =
-            hkcu.open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE)
-        {
+        if let Ok(run) = hkcu.open_subkey_with_flags(RUN_KEY, winreg::enums::KEY_SET_VALUE) {
             let _ = run.delete_value("Nitor");
+        }
+    }
+
+    /// Автозапуск зі старої чи вже видаленої копії переводить на `new`; не вдалося — вимикає.
+    pub fn move_autostart(old: &Path, new: &Path) {
+        use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
+        let Ok(run) =
+            RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_QUERY_VALUE | KEY_SET_VALUE)
+        else {
+            return;
+        };
+        let Ok(value) = run.get_value::<String, _>("Nitor") else { return };
+        if let Some(v) = crate::install::moved_autostart(&value, old, new) {
+            if run.set_value("Nitor", &v).is_err() {
+                let _ = run.delete_value("Nitor");
+            }
         }
     }
 
@@ -200,6 +217,7 @@ mod imp {
         None
     }
     pub fn unregister() {}
+    pub fn move_autostart(_old: &Path, _new: &Path) {}
     pub fn app_running() -> bool {
         false
     }

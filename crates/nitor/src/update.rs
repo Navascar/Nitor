@@ -45,6 +45,8 @@ pub struct UpdateInfo {
     /// Чому автооновлення недоступне.
     pub blocked: Option<String>,
     pub offline: bool,
+    /// Номер спроби встановлення: скасована спроба вже нічого не змінює й не запускає.
+    attempt: u64,
 }
 
 /// Перші три числа версії: «v2.10.1» → [2, 10, 1].
@@ -275,7 +277,7 @@ impl Updater {
 
     /// Завантажити й запустити інсталятор нової версії.
     pub fn apply(&self) {
-        let (url, version) = {
+        let (url, version, attempt) = {
             let mut s = self.state.lock().unwrap();
             if !s.available || matches!(s.status, Status::Installing | Status::Restarting) {
                 return;
@@ -284,30 +286,45 @@ impl Updater {
             s.status = Status::Installing;
             s.error.clear();
             s.progress = "Підготовка…".into();
-            (url, s.latest.clone())
+            s.attempt += 1;
+            (url, s.latest.clone(), s.attempt)
         };
         let me = self.clone();
-        let _ =
-            std::thread::Builder::new().name("update-install".into()).spawn(move || match me.install(&url, &version) {
-                Ok(()) => me.set(|s| {
-                    s.status = Status::Restarting;
-                    s.progress = "Перезапуск…".into();
-                }),
-                Err(e) => {
-                    log::error!("Оновлення не вдалося: {e}");
-                    me.set(|s| {
-                        s.status = Status::Idle;
-                        s.error = format!("Оновлення не вдалося: {e}");
-                    });
-                }
-            });
+        let _ = std::thread::Builder::new().name("update-install".into()).spawn(move || {
+            if let Err(e) = me.install(&url, &version, attempt) {
+                log::error!("Оновлення не вдалося: {e}");
+                let _ = me.with_attempt(attempt, |s| {
+                    s.status = Status::Idle;
+                    s.error = format!("Оновлення не вдалося: {e}");
+                });
+            }
+        });
     }
 
-    fn install(&self, url: &str, version: &str) -> Result<(), String> {
+    /// Скасовує встановлення. `false` — запізно: інсталятор уже запущено, програма завершується.
+    pub fn cancel(&self) -> bool {
+        let mut s = self.state.lock().unwrap();
+        if s.status == Status::Installing {
+            log::info!("Оновлення скасовано");
+            s.status = Status::Idle;
+        }
+        s.status != Status::Restarting
+    }
+
+    /// Змінює стан, лише поки спроба `attempt` триває.
+    fn with_attempt<T>(&self, attempt: u64, f: impl FnOnce(&mut UpdateInfo) -> T) -> Result<T, String> {
+        let mut s = self.state.lock().unwrap();
+        if s.status != Status::Installing || s.attempt != attempt {
+            return Err("скасовано".into());
+        }
+        Ok(f(&mut s))
+    }
+
+    fn install(&self, url: &str, version: &str, attempt: u64) -> Result<(), String> {
         if let Some(reason) = can_self_update() {
             return Err(reason);
         }
-        self.set(|s| s.progress = "Завантаження…".into());
+        self.with_attempt(attempt, |s| s.progress = "Завантаження…".into())?;
         // підпис лежить у релізі поруч: …/download/vX/Nitor-Setup.exe.vsig
         let mut sig = vec![];
         agent(Duration::from_secs(30))
@@ -322,21 +339,28 @@ impl Updater {
         let total: u64 = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
         // назва з тегу релізу — лише цифри, літери й крапки, щоб тег не вивів файл за межі TEMP
         let safe: String = version.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
-        let path = std::env::temp_dir().join(format!("Nitor-Setup-{safe}.exe"));
-        let r = self.download(resp, total, &path, version, &sig);
+        let path = std::env::temp_dir().join(format!("Nitor-Setup-{safe}-{attempt}.exe"));
+        let r = self.download(resp, total, &path, version, &sig, attempt).and_then(|()| self.launch(&path, attempt));
         if r.is_err() {
             // недокачаний чи непідписаний файл не лишається в TEMP
             let _ = std::fs::remove_file(&path);
         }
-        r?;
-        self.set(|s| s.progress = "Встановлення…".into());
-        // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
-        std::process::Command::new(&path)
-            .args(["/update", "--wait-pid", &std::process::id().to_string()])
-            .args(exe_dir().map(|d| ["--app-dir".into(), d.into_os_string()]).into_iter().flatten())
-            .spawn()
-            .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
-        Ok(())
+        r
+    }
+
+    /// Запускає перевірений інсталятор. Стан заблоковано до кінця: скасувати можна або до запуску, або вже ніяк.
+    fn launch(&self, path: &std::path::Path, attempt: u64) -> Result<(), String> {
+        self.with_attempt(attempt, |s| {
+            // інсталятор дочекається завершення цієї програми, замінить файли й запустить нову версію
+            std::process::Command::new(path)
+                .args(["/update", "--wait-pid", &std::process::id().to_string()])
+                .args(exe_dir().map(|d| ["--app-dir".into(), d.into_os_string()]).into_iter().flatten())
+                .spawn()
+                .map_err(|e| format!("не вдалося запустити інсталятор: {e}"))?;
+            s.status = Status::Restarting;
+            s.progress = "Перезапуск…".into();
+            Ok(())
+        })?
     }
 
     /// Завантажує інсталятор у `path` і перевіряє підпис над SHA-256 і версією.
@@ -347,6 +371,7 @@ impl Updater {
         path: &std::path::Path,
         version: &str,
         sig: &[u8],
+        attempt: u64,
     ) -> Result<(), String> {
         let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
         let mut reader = resp.into_reader();
@@ -361,9 +386,11 @@ impl Updater {
             std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| e.to_string())?;
             hash.update(&buf[..n]);
             done += n as u64;
-            if let Some(pct) = (done * 100).checked_div(total) {
-                self.set(|s| s.progress = format!("Завантаження… {pct}%"));
-            }
+            self.with_attempt(attempt, |s| {
+                if let Some(pct) = (done * 100).checked_div(total) {
+                    s.progress = format!("Завантаження… {pct}%");
+                }
+            })?;
         }
         drop(file);
         if total > 0 && done != total {
@@ -420,8 +447,8 @@ pub fn decide(u: &UpdateInfo, waited_s: f64, requested: bool) -> SplashPhase {
     if matches!(u.status, Status::Installing | Status::Restarting) {
         return SplashPhase::Installing;
     }
-    if requested {
-        return if u.error.is_empty() { SplashPhase::Installing } else { SplashPhase::Failed };
+    if requested && !u.error.is_empty() {
+        return SplashPhase::Failed;
     }
     if !u.checked && waited_s < CHECK_WAIT_S {
         return SplashPhase::Checking;
@@ -487,10 +514,33 @@ mod tests {
         assert_eq!(decide(&u, 0.0, false), SplashPhase::Update);
         let blocked = UpdateInfo { blocked: Some("немає прав".into()), ..u.clone() };
         assert_eq!(decide(&blocked, 0.0, false), SplashPhase::Open);
-        assert_eq!(decide(&u, 0.0, true), SplashPhase::Installing);
+        assert_eq!(decide(&u, 0.0, true), SplashPhase::Update, "нічого не встановлюється — знову пропонуємо");
         assert_eq!(decide(&UpdateInfo { status: Status::Installing, ..u.clone() }, 0.0, true), SplashPhase::Installing);
         let failed = UpdateInfo { error: "Оновлення не вдалося: мережа".into(), ..u };
         assert_eq!(decide(&failed, 0.0, true), SplashPhase::Failed);
+    }
+
+    #[test]
+    fn cancelled_install_never_launches() {
+        let up = Updater::new();
+        let begin = || {
+            up.set(|s| {
+                s.status = Status::Installing;
+                s.attempt += 1;
+            });
+            up.info().attempt
+        };
+        let missing = std::env::temp_dir().join("nitor-no-such-installer.exe");
+        let first = begin();
+        assert!(up.cancel());
+        assert_eq!(up.launch(&missing, first), Err("скасовано".into()));
+        assert_eq!(up.info().status, Status::Idle);
+        // нова спроба не оживляє стару, що досі чекає на мережу
+        let second = begin();
+        assert_eq!(up.launch(&missing, first), Err("скасовано".into()));
+        assert!(up.launch(&missing, second).unwrap_err().contains("не вдалося запустити"));
+        up.set(|s| s.status = Status::Restarting);
+        assert!(!up.cancel(), "інсталятор уже працює");
     }
 
     #[test]

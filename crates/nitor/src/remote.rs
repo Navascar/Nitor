@@ -132,13 +132,36 @@ struct State {
     flash_until: Option<Instant>,
 }
 
+/// Місце з'єднання; зайняте, поки живі копії його `Arc`.
+#[derive(Default)]
+struct Slot {
+    /// Запит уже прочитано: таке з'єднання не витісняємо.
+    read: AtomicBool,
+    evicted: AtomicBool,
+}
+
 /// Прочитаний запит чекає на відповідь; `Arc` — зайняте місце пристрою.
-type Job = (TcpStream, IpAddr, Req, Arc<()>);
+type Job = (TcpStream, IpAddr, Req, Arc<Slot>);
+
+/// Чи є місце для ще одного з'єднання з `ip`. Коли зайнято всі, найдавніше з'єднання без запиту поступається:
+/// телефон надсилає запит одразу, а мовчазні з'єднання з кількох адрес інакше закрили б йому пульт.
+fn has_room(open: &[(IpAddr, Arc<Slot>)], ip: IpAddr) -> bool {
+    // витіснені теж рахуємо, поки їхні потоки не завершилися: інакше потоків могло б стати скільки завгодно
+    if open.iter().filter(|(i, _)| *i == ip).count() >= MAX_PER_IP {
+        return false;
+    }
+    let mut live = open.iter().map(|(_, s)| s).filter(|s| !s.evicted.load(Ordering::Relaxed));
+    if live.clone().count() < MAX_CONNS {
+        return true;
+    }
+    let silent = live.find(|s| !s.read.load(Ordering::Relaxed));
+    silent.inspect(|s| s.evicted.store(true, Ordering::Relaxed)).is_some()
+}
 
 /// Приймає з'єднання у власному потоці без пауз: зайві відкидаються одразу й не накопичуються в черзі системи,
 /// де вони витісняли б з'єднання телефона.
 fn accept(listener: &TcpListener, tx: &Sender<Job>, stop: &AtomicBool) {
-    let mut open: Vec<(IpAddr, Arc<()>)> = vec![];
+    let mut open: Vec<(IpAddr, Arc<Slot>)> = vec![];
     while !stop.load(Ordering::Relaxed) {
         let (conn, addr) = match listener.accept() {
             Ok(c) => c,
@@ -152,13 +175,13 @@ fn accept(listener: &TcpListener, tx: &Sender<Job>, stop: &AtomicBool) {
         };
         let ip = addr.ip();
         open.retain(|(_, slot)| Arc::strong_count(slot) > 1);
-        if open.len() >= MAX_CONNS || open.iter().filter(|(i, _)| *i == ip).count() >= MAX_PER_IP {
+        if !has_room(&open, ip) {
             continue;
         }
-        let slot = Arc::new(());
+        let slot = Arc::new(Slot::default());
         open.push((ip, slot.clone()));
         let tx = tx.clone();
-        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || match receive(conn) {
+        let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || match receive(conn, &slot) {
             Ok(Some((conn, req))) => {
                 let _ = tx.send((conn, ip, req, slot));
             }
@@ -270,8 +293,8 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into()
 }
 
-/// Читає запит; `None` — не прийшов вчасно чи завеликий.
-fn receive(mut conn: TcpStream) -> std::io::Result<Option<(TcpStream, Req)>> {
+/// Читає запит; `None` — не прийшов вчасно, завеликий чи з'єднання витіснили.
+fn receive(mut conn: TcpStream, slot: &Slot) -> std::io::Result<Option<(TcpStream, Req)>> {
     conn.set_nonblocking(false)?;
     conn.set_write_timeout(Some(REQ_TIME))?;
     let deadline = Instant::now() + REQ_TIME;
@@ -279,16 +302,21 @@ fn receive(mut conn: TcpStream) -> std::io::Result<Option<(TcpStream, Req)>> {
     let mut chunk = [0u8; 4096];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || slot.evicted.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        conn.set_read_timeout(Some(left))?;
-        let n = conn.read(&mut chunk)?;
+        // коротке очікування — щоб помітити витіснення
+        conn.set_read_timeout(Some(left.min(Duration::from_millis(100))))?;
+        let n = match conn.read(&mut chunk) {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+            r => r?,
+        };
         if n == 0 {
             return Ok(None);
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(r) = parse(&buf) {
+            slot.read.store(true, Ordering::Relaxed);
             return Ok(Some((conn, r)));
         }
         if buf.len() > 16 * 1024 {
@@ -601,6 +629,24 @@ mod tests {
         let out = ask("12345");
         assert!(out.contains("від 6 цифр") && !out.contains("Set-Cookie"), "{out}");
         core.shutdown(false);
+    }
+
+    #[test]
+    fn full_pool_evicts_oldest_silent() {
+        let ip = |n: usize| IpAddr::from([10, 0, 0, (n / MAX_PER_IP) as u8]);
+        let mut open: Vec<_> = (0..MAX_CONNS).map(|n| (ip(n), Arc::new(Slot::default()))).collect();
+        let phone = IpAddr::from([10, 0, 1, 1]);
+        open[0].1.read.store(true, Ordering::Relaxed);
+        assert!(!has_room(&open, ip(0)), "дев'яте з однієї адреси — відмова без витіснення");
+        assert!(open.iter().all(|(_, s)| !s.evicted.load(Ordering::Relaxed)));
+        assert!(has_room(&open, phone));
+        let evicted: Vec<_> = (0..MAX_CONNS).filter(|&n| open[n].1.evicted.load(Ordering::Relaxed)).collect();
+        assert_eq!(evicted, [1], "найдавніше без запиту; прочитаний запит не чіпаємо");
+        assert!(!has_room(&open, ip(1)), "витіснене ще рахується за своєю адресою");
+        open.iter().for_each(|(_, s)| s.read.store(true, Ordering::Relaxed));
+        open.push((phone, Arc::default()));
+        open.last().unwrap().1.read.store(true, Ordering::Relaxed);
+        assert!(!has_room(&open, phone), "усі зайняті запитами — відмова");
     }
 
     #[test]
